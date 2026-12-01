@@ -28,17 +28,31 @@ sequenceDiagram
   participant R as users-ratings
   participant Q as SQS
   participant Rec as recommender
+  participant C as catalog
   participant AI as ai
-  U->>W: rate "Arrival" 5★
-  W->>R: POST /ratings
-  R->>Q: RatingCreated
-  Q->>Rec: recompute taste profile
+  Note over U,AI: 1. Onboarding (adaptive)
+  loop until 10 ratings (also the "rate more" feed later)
+    W->>Rec: GET /recommendations/{user}/to-rate
+    Rec-->>W: next movies to rate
+    U->>W: rate, skip, or want to watch
+    W->>R: POST /ratings
+    R->>Q: RatingCreated
+    Q-)Rec: recompute taste profile (async)
+  end
+  Note over U,AI: 2. For you
   U->>W: open "For you"
   W->>Rec: GET /recommendations/{user}
+  Rec-->>W: ranked list + match %
+  U->>W: expand a card
   W->>AI: GET /explanations/{user}/{movie}
-  U->>W: Ask "like Arrival, lighter"
+  AI-->>W: "Why you'll like it" (RAG)
+  Note over U,AI: 3. Ask the agent
+  U->>W: "like Arrival, but lighter"
   W->>AI: POST /agent/ask
-  AI->>Rec: tools: search, recommend, explain
+  AI->>C: search_movies
+  AI->>Rec: get_recommendations(filters)
+  AI->>AI: explain_match (RAG)
+  AI-->>W: 3–5 picks with reasons
 ```
 
 ## 4. Service architecture
