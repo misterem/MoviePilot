@@ -439,17 +439,6 @@
             ],
             "title": "Tmdb Score"
           },
-          "rt_score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rt Score"
-          },
           "metacritic": {
             "anyOf": [
               {
@@ -476,7 +465,6 @@
           "cast",
           "overview",
           "tmdb_score",
-          "rt_score",
           "metacritic"
         ],
         "title": "MovieDetail"
@@ -634,19 +622,6 @@
               }
             ],
             "title": "Imdb Rating"
-          },
-          "rt_score": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rt Score"
           },
           "metacritic": {
             "anyOf": [

@@ -35,7 +35,6 @@ WORKERS = 8
 CAST_SIZE = 10
 OMDB_COLUMNS = [
     Movie.imdb_rating,
-    Movie.rt_score,
     Movie.metacritic,
     Movie.omdb_attempted_at,
     Movie.omdb_fetched_at,

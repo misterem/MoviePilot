@@ -49,21 +49,15 @@ class OmdbClient:
 
 def parse_scores(body: dict[str, Any]) -> dict[str, float | int | None]:
     """OMDB writes "N/A" or leaves a score out when it does not have it."""
-    ratings = body.get("Ratings")
-    tomatoes = None
-    for rating in ratings if isinstance(ratings, list) else []:
-        if isinstance(rating, dict) and rating.get("Source") == "Rotten Tomatoes":
-            tomatoes = rating.get("Value")
     return {
         "imdb_rating": _number(body.get("imdbRating"), float, 10),
-        "rt_score": _number(tomatoes, int, 100),
         "metacritic": _number(body.get("Metascore"), int, 100),
     }
 
 
 def _number(value: Any, kind: type[float] | type[int], highest: int) -> float | int | None:
     try:
-        number = kind(str(value).removesuffix("%"))
+        number = kind(str(value))
     except ValueError:
         return None
     return number if 0 <= number <= highest else None

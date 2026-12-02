@@ -28,7 +28,6 @@ class Movie(Base):
     tmdb_votes: Mapped[int]
     tmdb_fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     imdb_rating: Mapped[float | None]
-    rt_score: Mapped[int | None]
     metacritic: Mapped[int | None]
     # Attempted but not fetched: the call failed, or the job stopped. It is tried again later.
     omdb_attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

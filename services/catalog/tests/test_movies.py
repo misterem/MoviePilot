@@ -87,13 +87,13 @@ def test_a_movie_has_all_its_details(client, add_movie):
     add_movie(
         949, "Heat", year=1995, runtime=170, genres=["Crime"], director="Michael Mann",
         cast=["Al Pacino"], overview="A thief.", poster_path="/heat.jpg", imdb_id="tt0113277",
-        tmdb_score=7.9, imdb_rating=8.3, rt_score=83, metacritic=76,
+        tmdb_score=7.9, imdb_rating=8.3, metacritic=76,
     )  # fmt: skip
     assert client.get("/movies/949").json() == {
         "tmdb_id": 949, "title": "Heat", "year": 1995, "runtime": 170, "genres": ["Crime"],
         "director": "Michael Mann", "cast": ["Al Pacino"], "overview": "A thief.",
         "poster_path": "/heat.jpg", "imdb_id": "tt0113277", "tmdb_score": 7.9,
-        "imdb_rating": 8.3, "rt_score": 83, "metacritic": 76,
+        "imdb_rating": 8.3, "metacritic": 76,
     }  # fmt: skip
 
 

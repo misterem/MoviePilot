@@ -10,9 +10,8 @@ ARRIVAL = {
     "Response": "True",
     "imdbRating": "7.9",
     "Metascore": "81",
-    "Ratings": [{"Source": "Rotten Tomatoes", "Value": "94%"}],
 }
-NOTHING = {"imdb_rating": None, "rt_score": None, "metacritic": None}
+NOTHING = {"imdb_rating": None, "metacritic": None}
 
 
 class FakeCatalog:
@@ -62,7 +61,7 @@ def test_scores_are_stored_until_catalog_hands_out_no_more():
     catalog = FakeCatalog(45)
     assert start(catalog, FakeOmdb()) is True
     assert len(catalog.stored) == 45
-    assert catalog.stored[1] == {"imdb_rating": 7.9, "rt_score": 94, "metacritic": 81}
+    assert catalog.stored[1] == {"imdb_rating": 7.9, "metacritic": 81}
 
 
 @pytest.mark.parametrize("error", ["Movie not found!", "Incorrect IMDb ID."])
@@ -140,12 +139,10 @@ def test_the_job_stops_before_calling_omdb_when_catalog_fails(answer):
     "body",
     [
         {},
-        {"imdbRating": "N/A", "Metascore": "N/A", "Ratings": []},
-        {"imdbRating": None, "Ratings": None},
+        {"imdbRating": "N/A", "Metascore": "N/A"},
+        {"imdbRating": None, "Metascore": None},
         {"imdbRating": "nan", "Metascore": "999"},
-        {"imdbRating": [], "Metascore": ["81"], "Ratings": ["94%", None]},
-        {"Ratings": {"Source": "Rotten Tomatoes"}},
-        {"Ratings": [{"Source": "Rotten Tomatoes", "Value": 5.5}]},
+        {"imdbRating": [], "Metascore": ["81"]},
     ],
 )
 def test_missing_scores_are_empty(body):

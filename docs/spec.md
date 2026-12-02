@@ -10,12 +10,12 @@
 - Personal match % and a "For you" list
 - "Why you'll like it" explanation per movie (RAG)
 - "What should I watch?" natural-language agent
-- Movie data from TMDB + IMDb/RT/Metacritic from OMDB
+- Movie data from TMDB + IMDb/Metacritic from OMDB
 
 ## 3. User flow
 1. **Sign in with Google:** users-ratings verifies Google's ID token, creates the user on first login, and issues our own JWT.
 2. **Onboarding (adaptive):** start with a few well-known movies. After each rating, the next movies to rate come from the recommender, chosen using what you've rated so far (likely seen, and informative about your taste), not at random. Options per movie: 1–5 ★, "haven't seen", "want to watch". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
-3. **For you:** ranked list with match %, IMDb/RT/Metacritic scores; expand → *Why you'll like it*.
+3. **For you:** ranked list with match %, IMDb/Metacritic scores; expand → *Why you'll like it*.
 4. **Movie page:** details + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
 5. **Ask bar:** "something like Arrival but lighter, under 2h" → agent → 3–5 picks with reasons.
 
@@ -96,7 +96,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | # | Functional |
 |---|---|
 | FR1 | Sign in with Google; the account is created on first login |
-| FR2 | Search movies (ignores accents and punctuation); view details with TMDB, IMDb, RT and Metacritic scores |
+| FR2 | Search movies (ignores accents and punctuation); view details with TMDB, IMDb and Metacritic scores |
 | FR3 | Rate 1–5, change/remove a rating, add to watchlist |
 | FR3b | "Rate more" feed suggests movies to rate based on the user's ratings so far |
 | FR4 | After ≥ 10 ratings, show "For you" with match % per movie, and match % on any movie page |
@@ -128,7 +128,7 @@ erDiagram
 | Entity | Key fields |
 |---|---|
 | user | id, google_sub (unique), email, name, created_at |
-| movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster_path, search_text, tmdb_score, tmdb_votes, tmdb_fetched_at, imdb_rating, rt_score, metacritic, omdb_attempted_at, omdb_fetched_at, embedding vector |
+| movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster_path, search_text, tmdb_score, tmdb_votes, tmdb_fetched_at, imdb_rating, metacritic, omdb_attempted_at, omdb_fetched_at, embedding vector |
 | omdb_usage | day (PK), calls |
 | rating | user_id, tmdb_id, stars (1–5), updated_at — PK (user_id, tmdb_id) |
 | watchlist | user_id, tmdb_id, added_at |

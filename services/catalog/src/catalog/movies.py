@@ -41,7 +41,6 @@ class MovieDetail(MovieSummary):
     cast: list[str]
     overview: str | None
     tmdb_score: float | None
-    rt_score: int | None
     metacritic: int | None
 
 

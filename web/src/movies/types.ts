@@ -15,7 +15,6 @@ export interface MovieDetail extends MovieSummary {
   cast: string[];
   overview: string | null;
   tmdb_score: number | null;
-  rt_score: number | null;
   metacritic: number | null;
 }
 

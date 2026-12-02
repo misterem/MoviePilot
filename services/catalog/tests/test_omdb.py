@@ -98,7 +98,7 @@ def test_a_movie_that_got_no_scores_is_offered_again_later(job, add_movie, clock
 def test_stored_scores_are_shown_and_the_movie_is_not_offered_again(job, add_movie, clock):
     add_movies(add_movie, 1)
     reserve(job)
-    scores = {"imdb_rating": 7.9, "rt_score": 94, "metacritic": 81}
+    scores = {"imdb_rating": 7.9, "metacritic": 81}
     assert job.put("/omdb/scores/1", json=scores).status_code == 204
     assert scores.items() <= job.get("/movies/1").json().items()
     clock["now"] += timedelta(days=30)

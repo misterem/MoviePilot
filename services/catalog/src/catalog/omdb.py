@@ -60,7 +60,6 @@ class Scores(BaseModel):
     """All empty means OMDB does not have the movie."""
 
     imdb_rating: float | None = Field(None, ge=0, le=10)
-    rt_score: int | None = Field(None, ge=0, le=100)
     metacritic: int | None = Field(None, ge=0, le=100)
 
 
@@ -109,7 +108,6 @@ def store_scores(
     if movie is None:
         raise ProblemError(404, "movie_not_found", "This movie is not in the catalog")
     movie.imdb_rating = scores.imdb_rating
-    movie.rt_score = scores.rt_score
     movie.metacritic = scores.metacritic
     movie.omdb_fetched_at = now
     session.commit()
