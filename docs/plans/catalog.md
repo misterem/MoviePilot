@@ -11,7 +11,7 @@
 | What counts as popular | TMDB vote count, kept only if in MovieLens 32M (ends October 2023) | MovieLens rating count (more data for feature 8, but older movies) |
 | TMDB refresh | Re-run the seed; the site reads only our database | Refresh when a page opens (fresher, but slower and more ways to fail) |
 | OMDB job | Own package that uses catalog over HTTP, so feature 5 wraps it as a Lambda | Command inside catalog (rewritten for the Lambda) |
-| Search | Postgres text match on an column without accents or punctuation | Fuzzy search (needs a database extension) |
+| Search | Postgres text match on a column without accents or punctuation | Fuzzy search (needs a database extension) |
 
 - **Daily limit:** catalog reserves each OMDB call before it is made, up to 980 of OMDB's 1,000 per UTC day, so neither a crash nor a run that crosses midnight exceeds it. The job also stops when OMDB says the limit is reached.
 - **Job endpoints** need a shared secret, because Caddy forwards every path.
