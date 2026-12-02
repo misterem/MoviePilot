@@ -1,28 +1,42 @@
-import { NavLink, Route, Routes } from "react-router";
+import { useEffect } from "react";
+import { Link, NavLink, Route, Routes, useLocation } from "react-router";
+import { BrowsePage } from "./movies/BrowsePage";
+import { MoviePage } from "./movies/MoviePage";
 import { StatusPage } from "./StatusPage";
 
 export function App() {
+  const { pathname } = useLocation();
+  useEffect(() => window.scrollTo(0, 0), [pathname]);
+
   return (
-    <>
+    <div className="page">
       <header>
-        <strong>MoviePilot</strong>
-        <nav>
-          <NavLink to="/">For you</NavLink>
+        <Link to="/" className="wordmark">
+          MoviePilot
+        </Link>
+        <nav aria-label="Main">
+          <NavLink to="/" end>
+            For you
+          </NavLink>
           <NavLink to="/browse">Browse</NavLink>
           <NavLink to="/ask">Ask</NavLink>
-          <NavLink to="/status">Status</NavLink>
         </nav>
       </header>
       <main>
         <Routes>
           <Route path="/" element={<Placeholder title="For you" />} />
-          <Route path="/browse" element={<Placeholder title="Browse" />} />
+          <Route path="/browse" element={<BrowsePage />} />
+          <Route path="/movies/:id" element={<MoviePage />} />
           <Route path="/ask" element={<Placeholder title="Ask" />} />
           <Route path="/status" element={<StatusPage />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Routes>
       </main>
-    </>
+      <footer>
+        <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+        <Link to="/status">Status</Link>
+      </footer>
+    </div>
   );
 }
 

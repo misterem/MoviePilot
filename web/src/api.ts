@@ -1,0 +1,41 @@
+import { useEffect, useState } from "react";
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`The API answered with status ${status}`);
+    this.status = status;
+  }
+}
+
+export async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(path, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  });
+  if (!response.ok) throw new ApiError(response.status);
+  return (await response.json()) as T;
+}
+
+type Result<T> = { data?: T; error?: unknown };
+
+/** Loads a path. Neither data nor error is set while it is loading. */
+export function useApi<T>(path: string): Result<T> & { retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const request = `${attempt} ${path}`;
+  const [result, setResult] = useState<Result<T> & { request?: string }>({});
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getJson<T>(path, controller.signal).then(
+      (data) => setResult({ request, data }),
+      (error: unknown) => {
+        if (!controller.signal.aborted) setResult({ request, error });
+      },
+    );
+    return () => controller.abort();
+  }, [path, request]);
+
+  const current = result.request === request ? result : {};
+  return { data: current.data, error: current.error, retry: () => setAttempt((n) => n + 1) };
+}

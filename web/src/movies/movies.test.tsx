@@ -1,0 +1,165 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { App } from "../App";
+import type { MovieDetail } from "./types";
+
+const ARRIVAL: MovieDetail = {
+  tmdb_id: 329865,
+  title: "Arrival",
+  year: 2016,
+  poster_path: "/arrival.jpg",
+  imdb_rating: 7.9,
+  imdb_id: "tt2543164",
+  runtime: 116,
+  genres: ["Drama", "Science Fiction"],
+  director: "Denis Villeneuve",
+  cast: ["Amy Adams"],
+  overview: "A linguist meets silent ships.",
+  tmdb_score: 7.6,
+  rt_score: 94,
+  metacritic: 81,
+};
+const BARE: MovieDetail = {
+  ...ARRIVAL,
+  tmdb_id: 2,
+  title: "Obscure",
+  year: null,
+  poster_path: null,
+  imdb_rating: null,
+  runtime: null,
+  genres: [],
+  director: null,
+  cast: [],
+  overview: null,
+  tmdb_score: null,
+  rt_score: null,
+  metacritic: null,
+};
+
+let requests: URL[];
+let answers: Record<string, (url: URL) => unknown>;
+
+beforeEach(() => {
+  requests = [];
+  answers = {
+    "/api/catalog/genres": () => ["Drama", "Science Fiction"],
+    "/api/catalog/movies": () => ({ items: [ARRIVAL, BARE], total: 2 }),
+    "/api/catalog/movies/329865": () => ARRIVAL,
+    "/api/catalog/movies/2": () => BARE,
+  };
+  vi.stubGlobal("scrollTo", () => {});
+  // An answer that is a number is an error status; a missing one is a 404.
+  vi.stubGlobal("fetch", (path: string) => {
+    const url = new URL(path, "http://localhost");
+    requests.push(url);
+    const answer = answers[url.pathname]?.(url) ?? 404;
+    if (typeof answer === "number") return Promise.resolve(new Response(null, { status: answer }));
+    return Promise.resolve(Response.json(answer));
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+function lastSearch() {
+  const search = requests.findLast((url) => url.pathname === "/api/catalog/movies");
+  return Object.fromEntries(search!.searchParams);
+}
+
+test("browse shows movies, and a missing score as a dash", async () => {
+  renderAt("/browse");
+  const arrival = await screen.findByRole("link", { name: /Arrival/ });
+  expect(within(arrival).getByText("IMDb 7.9")).toBeTruthy();
+  const bare = screen.getByRole("link", { name: /Obscure/ });
+  expect(within(bare).getByText("IMDb —")).toBeTruthy();
+});
+
+test("search, genre and sort are sent to the catalog", async () => {
+  renderAt("/browse");
+  fireEvent.click(await screen.findByRole("button", { name: "Drama" }));
+  fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "imdb" } });
+  fireEvent.change(screen.getByLabelText("Search by title"), { target: { value: "arr" } });
+  await vi.waitFor(() =>
+    expect(lastSearch()).toEqual({ query: "arr", genre: "Drama", sort: "imdb", page: "1" }),
+  );
+});
+
+test("a search in the URL is applied", async () => {
+  renderAt("/browse?query=heat&genre=Drama&sort=bogus");
+  await screen.findByRole("link", { name: /Arrival/ });
+  expect(lastSearch()).toEqual({ query: "heat", genre: "Drama", sort: "popular", page: "1" });
+  expect(screen.getByLabelText<HTMLInputElement>("Search by title").value).toBe("heat");
+});
+
+test("show more adds the next page", async () => {
+  answers["/api/catalog/movies"] = (url) => ({
+    items: [url.searchParams.get("page") === "1" ? ARRIVAL : BARE],
+    total: 2,
+  });
+  renderAt("/browse");
+  fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
+  expect(await screen.findByRole("link", { name: /Obscure/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Arrival/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+});
+
+test("an empty search says so", async () => {
+  answers["/api/catalog/movies"] = () => ({ items: [], total: 0 });
+  renderAt("/browse?query=zzz");
+  expect(await screen.findByText(/No movies found/)).toBeTruthy();
+});
+
+test("when the catalog is down, browse offers to try again", async () => {
+  const movies = answers["/api/catalog/movies"];
+  answers = { "/api/catalog/movies": () => 503 };
+  renderAt("/browse");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  answers["/api/catalog/movies"] = movies;
+  fireEvent.click(retry);
+  expect(await screen.findByRole("link", { name: /Arrival/ })).toBeTruthy();
+});
+
+test("the movie page shows details and scores", async () => {
+  renderAt("/movies/329865");
+  expect(await screen.findByRole("heading", { name: "Arrival" })).toBeTruthy();
+  for (const text of ["2016, 1 h 56 min, Drama, Science Fiction", "7.9", "94%", "81", "7.6"]) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  expect(screen.getByText("Denis Villeneuve")).toBeTruthy();
+  expect(document.title).toBe("Arrival | MoviePilot");
+});
+
+test("the movie page works with everything missing", async () => {
+  renderAt("/movies/2");
+  expect(await screen.findByRole("heading", { name: "Obscure" })).toBeTruthy();
+  expect(screen.getAllByText("—")).toHaveLength(4);
+  expect(screen.getByText("No description yet.")).toBeTruthy();
+  expect(screen.queryByText("Director")).toBeNull();
+});
+
+test("a poster that does not load is replaced by the title", async () => {
+  renderAt("/browse");
+  const arrival = await screen.findByRole("link", { name: /Arrival/ });
+  fireEvent.error(arrival.querySelector("img")!);
+  expect(arrival.querySelector(".poster-missing")?.textContent).toBe("Arrival");
+});
+
+test.each([
+  ["/movies/999", "Movie not found"],
+  ["/movies/2", "The movie could not be loaded."],
+])("%s shows an error when it has none", async (path, message) => {
+  answers["/api/catalog/movies/2"] = () => 503;
+  renderAt(path);
+  expect(await screen.findByText(message)).toBeTruthy();
+});
