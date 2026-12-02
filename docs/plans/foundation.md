@@ -26,5 +26,5 @@
 3. Compose, Postgres setup, Caddy, `.env.example`.
 4. UI shell and a Vitest test.
 5. GitHub Actions: ruff, Python tests, UI lint, test and build.
-6. README, roadmap status, spec (within 4 pages).
+6. README, roadmap status, spec.
 7. Run it and test two failures: Postgres stopped (503 problem responses, then recovery) and one service stopped (the UI shows only that one down).
