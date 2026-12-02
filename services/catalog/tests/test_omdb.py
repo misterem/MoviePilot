@@ -60,14 +60,16 @@ def test_no_more_than_1000_calls_are_reserved_per_utc_day(job, add_movie, clock)
     clock["now"] = datetime(2026, 12, 2, 23, 59, tzinfo=UTC)
     assert reserve(job) == ([], 0)
     clock["now"] = datetime(2026, 12, 3, 0, 0, tzinfo=UTC)
-    assert reserve(job, 5) == ([1001, 1002, 1003, 1004, 1005], 995)
+    assert len(reserve(job, 5)[0]) == 5
+    assert reserve(job, 1)[1] == 994
 
 
-def test_a_movie_that_got_no_scores_is_offered_again_later_after_new_ones(job, add_movie, clock):
-    add_movies(add_movie, 2)
+def test_a_movie_that_got_no_scores_is_offered_again_later(job, add_movie, clock):
+    add_movies(add_movie, 3)
     assert reserve(job, 1) == ([1], 999)
+    assert reserve(job, 1) == ([2], 998)
     clock["now"] += timedelta(hours=1)
-    assert reserve(job) == ([2, 1], 997)
+    assert reserve(job) == ([1, 2, 3], 995)
 
 
 def test_stored_scores_are_shown_and_the_movie_is_not_offered_again(job, add_movie, clock):

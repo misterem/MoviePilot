@@ -80,9 +80,7 @@ def reserve(
                 Movie.omdb_attempted_at <= now - RETRY_AFTER,
             ),
         )
-        .order_by(
-            Movie.omdb_attempted_at.asc().nulls_first(), Movie.tmdb_votes.desc(), Movie.tmdb_id
-        )
+        .order_by(Movie.tmdb_votes.desc(), Movie.tmdb_id)
         .limit(min(body.limit, DAILY_LIMIT - usage.calls))
     ).all()
     for movie in movies:
