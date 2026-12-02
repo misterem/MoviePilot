@@ -70,7 +70,7 @@ flowchart LR
   AI --> REC
   AI --> CAT
   AI --> USR
-  CAT --> TMDB[(TMDB API)]
+  CAT -- seed command --> TMDB[(TMDB API)]
   LMB[Lambda omdb-enricher] --> CAT
   LMB --> OMDB[(OMDB API)]
   AI --> BR[(Bedrock: Claude + Titan)]
@@ -78,7 +78,7 @@ flowchart LR
 | Service | Responsibility | Owns |
 |---|---|---|
 | **users-ratings** | Google sign-in, our JWT, ratings, watchlist; asks the recommender to recompute after each rating | `users`, `ratings`, `watchlist` |
-| **catalog** | Movie search/details; TMDB fetch + cache; stores OMDB scores | `movies`, `movie_chunks`; TMDB client |
+| **catalog** | Movie search/details from its own tables; a seed command fetches and refreshes TMDB data; hands out OMDB calls within the daily limit and stores the scores | `movies`, `omdb_usage`, `movie_chunks`; TMDB client |
 | **recommender** | Taste profile + match % + ranked recommendations. **Same API across model versions** | `taste_profiles`, `recommendations`; model artifact in S3 |
 | **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Bedrock client |
 
@@ -106,9 +106,9 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | # | Non-functional |
 |---|---|
 | NFR1 | Errors use RFC 7807 `application/problem+json` with a stable `type` code |
-| NFR2 | Degrade, don't fail: TMDB down → cached data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings` |
+| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings` |
 | NFR3 | `GET /recommendations` p95 < 500 ms (precomputed); agent answer < 15 s |
-| NFR4 | OMDB ≤ 1,000 calls/day (hourly batches; catalog tracks the daily count); TMDB results cached |
+| NFR4 | OMDB ≤ 1,000 calls per UTC day: hourly runs reserve calls in catalog before making them. TMDB data stored, refreshed by re-running the seed |
 | NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
 | NFR6 | Secrets in SSM Parameter Store; no keys in the repo |
 | NFR7 | A rating is saved even if the recompute call fails (2 s timeout); the next recompute uses all ratings |
@@ -128,14 +128,15 @@ erDiagram
 | Entity | Key fields |
 |---|---|
 | user | id, google_sub (unique), email, name, created_at |
-| movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster, tmdb_score, imdb_rating, rt_score, metacritic, omdb_fetched_at, embedding vector |
+| movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster_path, search_text, tmdb_score, tmdb_votes, tmdb_fetched_at, imdb_rating, rt_score, metacritic, omdb_attempted_at, omdb_fetched_at, embedding vector |
+| omdb_usage | day (PK), calls |
 | rating | user_id, tmdb_id, stars (1–5), updated_at — PK (user_id, tmdb_id) |
 | watchlist | user_id, tmdb_id, added_at |
 | movie_chunk | id, tmdb_id, kind (plot/review), text, embedding vector |
 | taste_profile | user_id, vector, top_genres, rating_count, version, updated_at |
 | recommendation | user_id, tmdb_id, match_pct, model_version, computed_at |
 
-Catalog seed: ~5,000 popular movies that are both in TMDB and MovieLens. OMDB scores fill in over ≥ 5 days; runs missed while EC2 is off resume later.
+Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieLens 32M (ends October 2023). OMDB scores fill in over ≥ 5 days; runs missed while EC2 is off resume later.
 
 ## 7. Cloud architecture
 ```mermaid
@@ -173,7 +174,7 @@ flowchart TB
 | Level | What | Tools |
 |---|---|---|
 | Unit | Profile math, match % scaling, error mapping, agent nodes | pytest |
-| Service | Each API against a real Postgres; TMDB/OMDB/Google mocked; rating saved when the recommender is down | pytest + testcontainers, respx |
+| Service | Each API against a real Postgres; TMDB/OMDB/Google mocked; rating saved when the recommender is down | pytest + testcontainers, httpx mock transport |
 | AWS mocks | S3 model load and backup upload | moto |
 | Recovery | Stop/start EC2 and restore an S3 backup into an empty database, checked before demo day | manual checklist |
 | LLM | Bedrock stubbed with a fake LLM; assert the agent calls the right tools for fixed prompts | LangChain fake chat model |

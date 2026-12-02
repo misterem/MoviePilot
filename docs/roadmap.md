@@ -5,7 +5,7 @@ The main flow is built and run locally first, then deployed, then the AI feature
 | # | Feature | Where | Status |
 |---|---|---|---|
 | 1 | Foundation | Local | Done |
-| 2 | Catalog | Local | Not started |
+| 2 | Catalog | Local | Done |
 | 3 | Accounts and ratings | Local | Not started |
 | 4 | Recommender v1 | Local | Not started |
 | 5 | Deployment | AWS | Not started |
