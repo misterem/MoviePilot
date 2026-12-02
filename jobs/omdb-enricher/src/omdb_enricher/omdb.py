@@ -11,6 +11,10 @@ class OmdbError(Exception):
     key."""
 
 
+class OmdbDown(OmdbError):
+    """The call failed because of OMDB itself, not because of this movie."""
+
+
 class OmdbRefused(Exception):
     """OMDB will refuse every call today: the limit is reached, or the key is wrong."""
 
@@ -26,18 +30,18 @@ class OmdbClient:
         try:
             response = self._client.get("/", params={"i": imdb_id})
         except httpx2.TransportError as error:
-            raise OmdbError(type(error).__name__) from None
+            raise OmdbDown(type(error).__name__) from None
         try:
             body = response.json()
         except ValueError:
             body = None
         if not isinstance(body, dict):
-            raise OmdbError(f"unreadable answer, status {response.status_code}")
+            raise OmdbDown(f"unreadable answer, status {response.status_code}")
         error = str(body.get("Error", ""))
         if response.status_code == 401 or "limit reached" in error:
             raise OmdbRefused(error or "status 401")
         if response.status_code != 200:
-            raise OmdbError(f"status {response.status_code}")
+            raise OmdbDown(f"status {response.status_code}")
         if body.get("Response") != "True" and error not in NOT_FOUND:
             raise OmdbError(error or "unexpected answer")
         return parse_scores(body)

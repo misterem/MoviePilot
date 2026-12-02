@@ -87,6 +87,13 @@ def test_a_failed_call_is_skipped_and_the_rest_continue(answer):
     assert set(catalog.stored) == {1, 3}
 
 
+def test_movies_that_always_fail_do_not_stop_the_job():
+    failure = {"Response": "False", "Error": "Error getting data."}
+    catalog = FakeCatalog(12)
+    assert start(catalog, FakeOmdb({f"tt{n}": failure for n in range(1, 9)})) is True
+    assert set(catalog.stored) == {9, 10, 11, 12}
+
+
 def test_the_job_stops_when_omdb_is_down():
     catalog, omdb = FakeCatalog(20), FakeOmdb(everything=httpx2.ConnectError("down"))
     assert start(catalog, omdb) is False

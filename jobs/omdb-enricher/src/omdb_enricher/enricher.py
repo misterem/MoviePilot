@@ -4,10 +4,11 @@ from typing import Any
 
 import httpx2
 
-from .omdb import OmdbClient, OmdbError, OmdbRefused
+from .omdb import OmdbClient, OmdbDown, OmdbError, OmdbRefused
 
 BATCH = 20
-# This many failures in a row mean OMDB is down: stop instead of using up today's calls.
+# This many outages in a row mean OMDB is down: stop instead of using up today's calls. A readable
+# "no" about one movie does not count, or a few bad movies could stop every run.
 MAX_FAILURES = 5
 
 
@@ -52,7 +53,7 @@ def run(catalog: CatalogClient, omdb: OmdbClient) -> bool:
                 return False
             except OmdbError as error:
                 print(f"{movie['imdb_id']} failed: {error}")
-                failures_in_a_row += 1
+                failures_in_a_row = failures_in_a_row + 1 if isinstance(error, OmdbDown) else 0
                 if failures_in_a_row == MAX_FAILURES:
                     print(f"Stopped after {stored} movies: OMDB looks down")
                     return False
