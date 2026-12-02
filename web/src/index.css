@@ -2,7 +2,7 @@
 :root {
   --house: #24122b;
   --raised: #33203b;
-  --line: #6b5477;
+  --line: #846c90;
   --text: #f3ecf6;
   --quiet: #b9a6c4;
   --bulb: #ffc857;
@@ -231,6 +231,7 @@ main > [role="status"] {
 }
 
 .movie-card {
+  position: relative;
   display: block;
   text-decoration: none;
 }
@@ -353,6 +354,7 @@ main > [role="status"] {
     margin-right: -1.25rem;
     padding: 4px 1.25rem 4px 0;
     overflow-x: auto;
+    scrollbar-width: none;
   }
 
   .movie-grid {

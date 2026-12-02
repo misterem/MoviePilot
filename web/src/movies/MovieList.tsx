@@ -3,11 +3,15 @@ import { Link } from "react-router";
 import { getJson } from "../api";
 import { outOfTen } from "./format";
 import { Poster } from "./Poster";
+import { Value } from "./Value";
 import type { MoviePageResult, MovieSummary } from "./types";
+
+const PAGE_SIZE = 24;
 
 /** Loads page after page for one search. Give it a `key` so a new search starts over. */
 export function MovieList({ search }: { search: string }) {
   const [movies, setMovies] = useState<MovieSummary[]>([]);
+  const [pagesShown, setPagesShown] = useState(0);
   const [total, setTotal] = useState<number>();
   const [request, setRequest] = useState({ page: 1 });
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
@@ -28,12 +32,18 @@ export function MovieList({ search }: { search: string }) {
     const controller = new AbortController();
     const params = new URLSearchParams(search);
     params.set("page", String(request.page));
+    params.set("page_size", String(PAGE_SIZE));
     getJson<MoviePageResult>(`/api/catalog/movies?${params}`, controller.signal).then(
       (result) => {
         if (button.current && button.current === document.activeElement) {
-          setFocusIndex((request.page - 1) * result.page_size);
+          setFocusIndex(list.current?.children.length ?? 0);
         }
-        setMovies((shown) => [...shown, ...result.items]);
+        // Pages can overlap if scores change in between.
+        setMovies((shown) => {
+          const ids = new Set(shown.map((movie) => movie.tmdb_id));
+          return [...shown, ...result.items.filter((movie) => !ids.has(movie.tmdb_id))];
+        });
+        setPagesShown(request.page);
         setTotal(result.total);
         setFailed(false);
         setStatus("ready");
@@ -47,7 +57,7 @@ export function MovieList({ search }: { search: string }) {
     return () => controller.abort();
   }, [search, request]);
 
-  const hasButton = failed || (total !== undefined && movies.length < total);
+  const hasButton = failed || (total !== undefined && pagesShown * PAGE_SIZE < total);
 
   function load(page: number) {
     setStatus("loading");
@@ -68,7 +78,9 @@ export function MovieList({ search }: { search: string }) {
               <span className="movie-card-title">{movie.title}</span>
               <span className="movie-card-facts">
                 <span>{movie.year}</span>
-                <span>IMDb {outOfTen(movie.imdb_rating)}</span>
+                <span>
+                  IMDb <Value text={outOfTen(movie.imdb_rating)} />
+                </span>
               </span>
             </Link>
           </li>

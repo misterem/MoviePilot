@@ -4,6 +4,7 @@ import { ApiError, useApi } from "../api";
 import { usePageTitle } from "../usePageTitle";
 import { MISSING, outOfTen, percent, runtime } from "./format";
 import { Poster } from "./Poster";
+import { Value } from "./Value";
 import type { MovieDetail } from "./types";
 
 export function MoviePage() {
@@ -90,7 +91,9 @@ function Score({ name, value }: { name: string; value: string }) {
   return (
     <div>
       <dt>{name}</dt>
-      <dd>{value === MISSING ? <span aria-label="not available">{MISSING}</span> : value}</dd>
+      <dd>
+        <Value text={value} />
+      </dd>
     </div>
   );
 }

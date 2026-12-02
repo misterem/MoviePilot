@@ -22,5 +22,4 @@ export interface MovieDetail extends MovieSummary {
 export interface MoviePageResult {
   items: MovieSummary[];
   total: number;
-  page_size: number;
 }

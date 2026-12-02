@@ -44,7 +44,7 @@ beforeEach(() => {
   requests = [];
   answers = {
     "/api/catalog/genres": () => ["Drama", "Science Fiction"],
-    "/api/catalog/movies": () => ({ items: [ARRIVAL, BARE], total: 2, page_size: 24 }),
+    "/api/catalog/movies": () => ({ items: [ARRIVAL, BARE], total: 2 }),
     "/api/catalog/movies/329865": () => ARRIVAL,
     "/api/catalog/movies/2": () => BARE,
   };
@@ -82,7 +82,7 @@ test("browse shows movies, and a missing score as a dash", async () => {
   const arrival = await screen.findByRole("link", { name: /Arrival/ });
   expect(within(arrival).getByText("IMDb 7.9")).toBeTruthy();
   const bare = screen.getByRole("link", { name: /Obscure/ });
-  expect(within(bare).getByText("IMDb —")).toBeTruthy();
+  expect(within(bare).getByText("not available")).toBeTruthy();
 });
 
 test("search, genre and sort are sent to the catalog", async () => {
@@ -91,22 +91,21 @@ test("search, genre and sort are sent to the catalog", async () => {
   fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "imdb" } });
   fireEvent.change(screen.getByLabelText("Search by title"), { target: { value: "arr" } });
   await vi.waitFor(() =>
-    expect(lastSearch()).toEqual({ query: "arr", genre: "Drama", sort: "imdb", page: "1" }),
+    expect(lastSearch()).toEqual({ query: "arr", genre: "Drama", sort: "imdb", page: "1", page_size: "24" }),
   );
 });
 
 test("a search in the URL is applied", async () => {
   renderAt("/browse?query=heat&genre=Drama&sort=bogus");
   await screen.findByRole("link", { name: /Arrival/ });
-  expect(lastSearch()).toEqual({ query: "heat", genre: "Drama", sort: "popular", page: "1" });
+  expect(lastSearch()).toEqual({ query: "heat", genre: "Drama", sort: "popular", page: "1", page_size: "24" });
   expect(screen.getByLabelText<HTMLInputElement>("Search by title").value).toBe("heat");
 });
 
 test("show more adds the next page", async () => {
   answers["/api/catalog/movies"] = (url) => ({
     items: [url.searchParams.get("page") === "1" ? ARRIVAL : BARE],
-    total: 2,
-    page_size: 1,
+    total: 25,
   });
   renderAt("/browse");
   const more = await screen.findByRole("button", { name: "Show more" });
@@ -119,8 +118,19 @@ test("show more adds the next page", async () => {
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
+test("a movie that appears on two pages is shown once", async () => {
+  answers["/api/catalog/movies"] = (url) => ({
+    items: url.searchParams.get("page") === "1" ? [ARRIVAL] : [ARRIVAL, BARE],
+    total: 25,
+  });
+  renderAt("/browse");
+  fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
+  expect(await screen.findByRole("link", { name: /Obscure/ })).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: /Arrival/ })).toHaveLength(1);
+});
+
 test("an empty search says so", async () => {
-  answers["/api/catalog/movies"] = () => ({ items: [], total: 0, page_size: 24 });
+  answers["/api/catalog/movies"] = () => ({ items: [], total: 0 });
   renderAt("/browse?query=zzz");
   expect(await screen.findByText(/No movies found/)).toBeTruthy();
 });
