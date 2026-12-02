@@ -1,0 +1,83 @@
+import pytest
+
+
+def titles(client, **params):
+    response = client.get("/movies", params=params)
+    assert response.status_code == 200
+    return [movie["title"] for movie in response.json()["items"]]
+
+
+def test_the_most_voted_movies_come_first(client, add_movie):
+    add_movie(1, "Small", tmdb_votes=10)
+    add_movie(2, "Big", tmdb_votes=900)
+    assert titles(client) == ["Big", "Small"]
+
+
+def test_movies_can_be_sorted_and_missing_values_come_last(client, add_movie):
+    add_movie(1, "Unknown", tmdb_votes=99)
+    add_movie(2, "Old but great", year=1972, imdb_rating=9.2)
+    add_movie(3, "New", year=2020, imdb_rating=6.0)
+    assert titles(client, sort="newest") == ["New", "Old but great", "Unknown"]
+    assert titles(client, sort="imdb") == ["Old but great", "New", "Unknown"]
+
+
+def test_pages_cover_every_movie_once(client, add_movie):
+    for tmdb_id in range(1, 6):
+        add_movie(tmdb_id, f"Movie {tmdb_id}")
+    pages = [titles(client, page=page, page_size=2) for page in (1, 2, 3, 4)]
+    assert [len(page) for page in pages] == [2, 2, 1, 0]
+    assert len({title for page in pages for title in page}) == 5
+    assert client.get("/movies").json()["total"] == 5
+
+
+@pytest.mark.parametrize("query", ["amelie", "AMÉLIE", "  poulain amelie ", "lie"])
+def test_search_ignores_accents_case_and_word_order(client, add_movie, query):
+    add_movie(1, "Amélie", search_text="amelie le fabuleux destin d'amelie poulain")
+    add_movie(2, "Heat")
+    assert titles(client, query=query) == ["Amélie"]
+
+
+@pytest.mark.parametrize("query", ["%", "_", "\\"])
+def test_search_treats_wildcards_as_text(client, add_movie, query):
+    add_movie(1, "Heat")
+    assert titles(client, query=query) == []
+
+
+def test_movies_can_be_filtered_by_genre(client, add_movie):
+    add_movie(1, "Heat", genres=["Crime", "Drama"])
+    add_movie(2, "Airplane!", genres=["Comedy"])
+    assert titles(client, genre="Crime") == ["Heat"]
+    assert titles(client, genre="Western") == []
+    assert client.get("/genres").json() == ["Comedy", "Crime", "Drama"]
+
+
+def test_a_movie_has_all_its_details(client, add_movie):
+    add_movie(
+        949, "Heat", year=1995, runtime=170, genres=["Crime"], director="Michael Mann",
+        cast=["Al Pacino"], overview="A thief.", poster_path="/heat.jpg", imdb_id="tt0113277",
+        tmdb_score=7.9, imdb_rating=8.3, rt_score=83, metacritic=76,
+    )  # fmt: skip
+    assert client.get("/movies/949").json() == {
+        "tmdb_id": 949, "title": "Heat", "year": 1995, "runtime": 170, "genres": ["Crime"],
+        "director": "Michael Mann", "cast": ["Al Pacino"], "overview": "A thief.",
+        "poster_path": "/heat.jpg", "imdb_id": "tt0113277", "tmdb_score": 7.9,
+        "imdb_rating": 8.3, "rt_score": 83, "metacritic": 76,
+    }  # fmt: skip
+
+
+def test_an_incomplete_movie_is_still_shown(client, add_movie):
+    add_movie(1, "Obscure")
+    movie = client.get("/movies/1").json()
+    assert movie["title"] == "Obscure"
+    assert movie["poster_path"] is movie["imdb_rating"] is movie["overview"] is None
+
+
+def test_an_unknown_movie_is_a_problem(client):
+    response = client.get("/movies/404")
+    assert response.status_code == 404
+    assert response.json()["type"] == "urn:moviepilot:problem:movie_not_found"
+
+
+@pytest.mark.parametrize("url", ["/movies?query=%00", "/movies?genre=%00", "/movies/99999999999"])
+def test_values_the_database_cannot_hold_are_rejected(client, url):
+    assert client.get(url).status_code == 422

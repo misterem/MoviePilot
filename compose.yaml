@@ -52,6 +52,38 @@ services:
         SERVICE: catalog
     environment:
       DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:?}@postgres:5432/moviepilot
+      ENRICHER_SECRET: ${ENRICHER_SECRET:?copy it from .env.example}
+
+  # Jobs do not start with the rest. Run one with: docker compose run --rm <name>
+  seed:
+    profiles: [jobs]
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: catalog
+    command: python -m catalog.seed /data/ml-32m.zip
+    depends_on:
+      catalog:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:?}@postgres:5432/moviepilot
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+    volumes:
+      - ./data:/data:ro
+
+  omdb-enricher:
+    profiles: [jobs]
+    build:
+      context: .
+      dockerfile: jobs/omdb-enricher/Dockerfile
+    depends_on:
+      catalog:
+        condition: service_healthy
+    environment:
+      CATALOG_URL: http://catalog:8000
+      ENRICHER_SECRET: ${ENRICHER_SECRET:?copy it from .env.example}
+      OMDB_API_KEY: ${OMDB_API_KEY:-}
 
   recommender:
     <<: *service

@@ -8,7 +8,7 @@ dependencies = []
 package = false
 
 [tool.uv.workspace]
-members = ["libs/*", "services/*"]
+members = ["libs/*", "services/*", "jobs/*"]
 
 [dependency-groups]
 dev = [
@@ -21,13 +21,13 @@ dev = [
 
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib"
-testpaths = ["libs", "services", "tests"]
+testpaths = ["libs", "services", "jobs", "tests"]
 pythonpath = ["scripts"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-src = ["libs/*/src", "services/*/src", "scripts"]
+src = ["libs/*/src", "services/*/src", "jobs/*/src", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

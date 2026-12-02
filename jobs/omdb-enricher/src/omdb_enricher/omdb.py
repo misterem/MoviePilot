@@ -1,0 +1,61 @@
+from typing import Any
+
+import httpx2
+
+BASE_URL = "https://www.omdbapi.com"
+NOT_FOUND = {"Movie not found!", "Incorrect IMDb ID."}
+
+
+class OmdbError(Exception):
+    """This call failed; the movie is tried again later. Never holds the URL: it contains the
+    key."""
+
+
+class OmdbRefused(Exception):
+    """OMDB will refuse every call today: the limit is reached, or the key is wrong."""
+
+
+class OmdbClient:
+    def __init__(self, api_key: str, transport: httpx2.BaseTransport | None = None):
+        self._client = httpx2.Client(
+            base_url=BASE_URL, params={"apikey": api_key}, timeout=10, transport=transport
+        )
+
+    def scores(self, imdb_id: str) -> dict[str, float | int | None]:
+        """All None if OMDB does not have the movie."""
+        try:
+            response = self._client.get("/", params={"i": imdb_id})
+        except httpx2.TransportError as error:
+            raise OmdbError(type(error).__name__) from None
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise OmdbError(f"unreadable answer, status {response.status_code}")
+        error = str(body.get("Error", ""))
+        if response.status_code == 401 or "limit reached" in error:
+            raise OmdbRefused(error or "status 401")
+        if response.status_code != 200:
+            raise OmdbError(f"status {response.status_code}")
+        if body.get("Response") != "True" and error not in NOT_FOUND:
+            raise OmdbError(error or "unexpected answer")
+        return parse_scores(body)
+
+
+def parse_scores(body: dict[str, Any]) -> dict[str, float | int | None]:
+    """OMDB writes "N/A" or leaves a score out when it does not have it."""
+    ratings = {r.get("Source"): r.get("Value") or "" for r in body.get("Ratings") or []}
+    return {
+        "imdb_rating": _number(body.get("imdbRating"), float, 10),
+        "rt_score": _number(ratings.get("Rotten Tomatoes", "").removesuffix("%"), int, 100),
+        "metacritic": _number(body.get("Metascore"), int, 100),
+    }
+
+
+def _number(text: str | None, kind: type[float] | type[int], highest: int) -> float | int | None:
+    try:
+        value = kind(text or "")
+    except ValueError:
+        return None
+    return value if 0 <= value <= highest else None
