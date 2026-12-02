@@ -29,4 +29,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """The removed punctuation is not kept. Run the seed again to restore it."""
+    """Nothing to undo: the removed punctuation is not stored anywhere."""

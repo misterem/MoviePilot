@@ -91,7 +91,9 @@ def test_a_movie_without_a_title_or_gone_from_tmdb_is_skipped(app, stored):
     assert set(stored()) == {3}
 
 
-@pytest.mark.parametrize("answer", [500, 429, httpx2.ConnectError("down")])
+@pytest.mark.parametrize(
+    "answer", [500, 429, httpx2.ConnectError("down"), httpx2.DecodingError("corrupt")]
+)
 def test_tmdb_going_down_keeps_what_was_saved_and_a_rerun_continues(
     app, stored, monkeypatch, answer
 ):

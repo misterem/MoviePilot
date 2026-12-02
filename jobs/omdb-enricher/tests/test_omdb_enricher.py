@@ -120,7 +120,10 @@ def test_the_job_stops_at_once_when_omdb_refuses(status, error, capsys):
     assert "omdb-key" not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("answer", [httpx2.ConnectError("down"), httpx2.Response(401)])
+@pytest.mark.parametrize(
+    "answer",
+    [httpx2.ConnectError("down"), httpx2.DecodingError("corrupt"), httpx2.Response(401)],
+)
 def test_the_job_stops_before_calling_omdb_when_catalog_fails(answer):
     def catalog(request):
         if isinstance(answer, Exception):

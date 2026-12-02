@@ -82,7 +82,10 @@ def list_movies(
         matches = matches.where(Movie.genres.contains([genre]))
     if words and sort is Sort.popular:
         # "wall-e" also matches The Wolf of Wall Street, but the exact words in order come first.
-        phrase = Movie.search_text.contains(" ".join(words), autoescape=True)
+        # The spaces keep "E.T." from matching inside "the two". The last word may be unfinished.
+        phrase = func.concat(" ", Movie.search_text).contains(
+            f" {' '.join(words)}", autoescape=True
+        )
         matches = matches.order_by(phrase.desc())
     total = session.scalar(select(func.count()).select_from(matches.subquery()))
     movies = session.scalars(

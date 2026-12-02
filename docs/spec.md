@@ -136,7 +136,7 @@ erDiagram
 | taste_profile | user_id, vector, top_genres, rating_count, version, updated_at |
 | recommendation | user_id, tmdb_id, match_pct, model_version, computed_at |
 
-Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieLens 32M (ends October 2023). OMDB scores fill in over ≥ 5 days; runs missed while EC2 is off resume later.
+Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieLens 32M (ends October 2023). OMDB scores fill in over ≥ 6 days; runs missed while EC2 is off resume later.
 
 ## 7. Cloud architecture
 ```mermaid

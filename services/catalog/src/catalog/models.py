@@ -15,7 +15,7 @@ class Movie(Base):
     tmdb_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     imdb_id: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str] = mapped_column(Text)
-    # Both titles without accents and in lower case: what search looks at.
+    # Both titles in lower case, without accents or punctuation: what search looks at.
     search_text: Mapped[str] = mapped_column(Text)
     year: Mapped[int | None]
     runtime: Mapped[int | None]
