@@ -26,6 +26,7 @@ uv sync --all-packages
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run scripts/export_contracts.py   # after an API change
+scripts/new_migration.sh catalog "add movies"   # after a model change; review the file
 ```
 
 ```bash

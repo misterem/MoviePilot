@@ -31,3 +31,7 @@ src = ["libs/*/src", "services/*/src", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# The migration template imports op and sa whether or not they are used.
+"services/*/migrations/versions/*.py" = ["F401"]
