@@ -80,6 +80,10 @@ def list_movies(
         matches = matches.where(Movie.search_text.contains(word, autoescape=True))
     if genre is not None:
         matches = matches.where(Movie.genres.contains([genre]))
+    if words and sort is Sort.popular:
+        # "wall-e" also matches The Wolf of Wall Street, but the exact words in order come first.
+        phrase = Movie.search_text.contains(" ".join(words), autoescape=True)
+        matches = matches.order_by(phrase.desc())
     total = session.scalar(select(func.count()).select_from(matches.subquery()))
     movies = session.scalars(
         _ordered(matches, sort).limit(page_size).offset((page - 1) * page_size)

@@ -53,6 +53,12 @@ def test_search_ignores_punctuation(client, add_movie, query, title):
     assert titles(client, query=query) == [title]
 
 
+def test_the_words_in_order_come_before_more_popular_movies(client, add_movie):
+    add_movie(1, "The Wolf of Wall Street", tmdb_votes=900)
+    add_movie(2, "WALL·E", tmdb_votes=10)
+    assert titles(client, query="wall-e") == ["WALL·E", "The Wolf of Wall Street"]
+
+
 @pytest.mark.parametrize("query", ["%", "_", "\\"])
 def test_search_for_only_punctuation_finds_nothing(client, add_movie, query):
     add_movie(1, "Heat")
