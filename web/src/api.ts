@@ -20,7 +20,7 @@ export async function getJson<T>(path: string, signal: AbortSignal): Promise<T> 
 type Result<T> = { data?: T; error?: unknown };
 
 /** Loads a path. Neither data nor error is set while it is loading. */
-export function useApi<T>(path: string): Result<T> & { retry: () => void } {
+export function useApi<T>(path: string): Result<T> & { retried: boolean; retry: () => void } {
   const [attempt, setAttempt] = useState(0);
   const request = `${attempt} ${path}`;
   const [result, setResult] = useState<Result<T> & { request?: string }>({});
@@ -37,5 +37,10 @@ export function useApi<T>(path: string): Result<T> & { retry: () => void } {
   }, [path, request]);
 
   const current = result.request === request ? result : {};
-  return { data: current.data, error: current.error, retry: () => setAttempt((n) => n + 1) };
+  return {
+    data: current.data,
+    error: current.error,
+    retried: attempt > 0,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }

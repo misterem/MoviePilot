@@ -44,7 +44,7 @@ beforeEach(() => {
   requests = [];
   answers = {
     "/api/catalog/genres": () => ["Drama", "Science Fiction"],
-    "/api/catalog/movies": () => ({ items: [ARRIVAL, BARE], total: 2 }),
+    "/api/catalog/movies": () => ({ items: [ARRIVAL, BARE], total: 2, page_size: 24 }),
     "/api/catalog/movies/329865": () => ARRIVAL,
     "/api/catalog/movies/2": () => BARE,
   };
@@ -106,16 +106,21 @@ test("show more adds the next page", async () => {
   answers["/api/catalog/movies"] = (url) => ({
     items: [url.searchParams.get("page") === "1" ? ARRIVAL : BARE],
     total: 2,
+    page_size: 1,
   });
   renderAt("/browse");
-  fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
-  expect(await screen.findByRole("link", { name: /Obscure/ })).toBeTruthy();
+  const more = await screen.findByRole("button", { name: "Show more" });
+  more.focus();
+  fireEvent.click(more);
+  expect(document.activeElement).toBe(more);
+  const added = await screen.findByRole("link", { name: /Obscure/ });
+  expect(document.activeElement).toBe(added);
   expect(screen.getByRole("link", { name: /Arrival/ })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
 test("an empty search says so", async () => {
-  answers["/api/catalog/movies"] = () => ({ items: [], total: 0 });
+  answers["/api/catalog/movies"] = () => ({ items: [], total: 0, page_size: 24 });
   renderAt("/browse?query=zzz");
   expect(await screen.findByText(/No movies found/)).toBeTruthy();
 });
@@ -126,8 +131,10 @@ test("when the catalog is down, browse offers to try again", async () => {
   renderAt("/browse");
   const retry = await screen.findByRole("button", { name: "Try again" });
   answers["/api/catalog/movies"] = movies;
+  retry.focus();
   fireEvent.click(retry);
-  expect(await screen.findByRole("link", { name: /Arrival/ })).toBeTruthy();
+  const first = await screen.findByRole("link", { name: /Arrival/ });
+  expect(document.activeElement).toBe(first);
 });
 
 test("the movie page shows details and scores", async () => {
@@ -153,6 +160,24 @@ test("a poster that does not load is replaced by the title", async () => {
   const arrival = await screen.findByRole("link", { name: /Arrival/ });
   fireEvent.error(arrival.querySelector("img")!);
   expect(arrival.querySelector(".poster-missing")?.textContent).toBe("Arrival");
+});
+
+test("after trying again, the movie page continues at the title", async () => {
+  answers["/api/catalog/movies/329865"] = () => 503;
+  renderAt("/movies/329865");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  answers["/api/catalog/movies/329865"] = () => ARRIVAL;
+  retry.focus();
+  fireEvent.click(retry);
+  expect(document.activeElement).toBe(retry);
+  const title = await screen.findByRole("heading", { name: "Arrival" });
+  expect(document.activeElement).toBe(title);
+});
+
+test("an id that is not a number is never requested", () => {
+  renderAt("/movies/..%2Fgenres");
+  expect(screen.getByRole("heading", { name: "Movie not found" })).toBeTruthy();
+  expect(requests).toEqual([]);
 });
 
 test.each([

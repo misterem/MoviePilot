@@ -150,6 +150,11 @@ footer p {
   border-color: var(--text);
 }
 
+.button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .search-row {
   display: flex;
   flex-wrap: wrap;
@@ -221,7 +226,7 @@ footer p {
   list-style: none;
 }
 
-[role="status"] {
+main > [role="status"] {
   margin-top: 1.5rem;
 }
 

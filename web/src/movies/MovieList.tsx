@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { getJson } from "../api";
 import { outOfTen } from "./format";
@@ -12,22 +12,42 @@ export function MovieList({ search }: { search: string }) {
   const [request, setRequest] = useState({ page: 1 });
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
 
+  // Stays true while a retry is loading, so the button keeps its place.
+  const [failed, setFailed] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // Where a keyboard user continues: the first movie the button added.
+  const [focusIndex, setFocusIndex] = useState<number>();
+
+  useEffect(() => {
+    if (focusIndex === undefined) return;
+    list.current?.querySelectorAll("a")[focusIndex]?.focus({ preventScroll: true });
+  }, [focusIndex]);
+
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams(search);
     params.set("page", String(request.page));
     getJson<MoviePageResult>(`/api/catalog/movies?${params}`, controller.signal).then(
       (result) => {
+        if (button.current && button.current === document.activeElement) {
+          setFocusIndex((request.page - 1) * result.page_size);
+        }
         setMovies((shown) => [...shown, ...result.items]);
         setTotal(result.total);
+        setFailed(false);
         setStatus("ready");
       },
       () => {
-        if (!controller.signal.aborted) setStatus("failed");
+        if (controller.signal.aborted) return;
+        setStatus("failed");
+        setFailed(true);
       },
     );
     return () => controller.abort();
   }, [search, request]);
+
+  const hasButton = failed || (total !== undefined && movies.length < total);
 
   function load(page: number) {
     setStatus("loading");
@@ -37,11 +57,10 @@ export function MovieList({ search }: { search: string }) {
   return (
     <>
       <p className="quiet" role="status">
-        {total === 0
-          ? "No movies found. Try another title, or choose All."
-          : total !== undefined && `${total.toLocaleString("en")} ${total === 1 ? "movie" : "movies"}`}
+        {status === "loading" && "Loading movies…"}
+        {status === "ready" && countText(total ?? 0)}
       </p>
-      <ul className="movie-grid">
+      <ul className="movie-grid" ref={list}>
         {movies.map((movie) => (
           <li key={movie.tmdb_id}>
             <Link to={`/movies/${movie.tmdb_id}`} className="movie-card">
@@ -56,21 +75,24 @@ export function MovieList({ search }: { search: string }) {
         ))}
       </ul>
       <div className="list-end">
-        {status === "loading" && <p className="quiet">Loading movies…</p>}
-        {status === "failed" && (
-          <div role="alert">
-            <p>The movies could not be loaded.</p>
-            <button className="button" onClick={() => load(request.page)}>
-              Try again
-            </button>
-          </div>
-        )}
-        {status === "ready" && movies.length < (total ?? 0) && (
-          <button className="button" onClick={() => load(request.page + 1)}>
-            Show more
+        {status === "failed" && <p role="alert">The movies could not be loaded.</p>}
+        {/* One button that stays while loading, so the keyboard focus is not lost. */}
+        {hasButton && (
+          <button
+            ref={button}
+            className="button"
+            aria-disabled={status === "loading"}
+            onClick={() => status !== "loading" && load(failed ? request.page : request.page + 1)}
+          >
+            {failed ? "Try again" : "Show more"}
           </button>
         )}
       </div>
     </>
   );
+}
+
+function countText(total: number): string {
+  if (total === 0) return "No movies found. Try another title, or choose All.";
+  return `${total.toLocaleString("en")} ${total === 1 ? "movie" : "movies"}`;
 }
