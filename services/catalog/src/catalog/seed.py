@@ -17,7 +17,7 @@ from itertools import batched
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, case, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -33,6 +33,13 @@ REFRESH_AFTER = timedelta(days=30)
 BATCH = 50
 WORKERS = 8
 CAST_SIZE = 10
+OMDB_COLUMNS = [
+    Movie.imdb_rating,
+    Movie.rt_score,
+    Movie.metacritic,
+    Movie.omdb_attempted_at,
+    Movie.omdb_fetched_at,
+]
 
 
 def read_movielens_ids(archive: Path) -> set[int]:
@@ -56,13 +63,17 @@ def choose_ids(popular: Iterable[int], movielens: set[int], size: int) -> list[i
     return list(chosen)
 
 
+def names(items: list[dict[str, Any]] | None) -> list[str]:
+    return [item["name"] for item in items or [] if item.get("name")]
+
+
 def to_row(movie: dict[str, Any], now: datetime) -> dict[str, Any] | None:
     """TMDB leaves fields out or empty. Only the id and the title are required."""
     title = movie.get("title")
     if not title or not movie.get("id"):
         return None
     credits = movie.get("credits") or {}
-    directors = [c["name"] for c in credits.get("crew") or [] if c.get("job") == "Director"]
+    crew = [person for person in credits.get("crew") or [] if person.get("job") == "Director"]
     votes = movie.get("vote_count") or 0
     release_date = movie.get("release_date") or ""
     return {
@@ -72,9 +83,9 @@ def to_row(movie: dict[str, Any], now: datetime) -> dict[str, Any] | None:
         "search_text": normalize(f"{title} {movie.get('original_title') or ''}"),
         "year": int(release_date[:4]) if release_date[:4].isdigit() else None,
         "runtime": movie.get("runtime") or None,
-        "genres": [genre["name"] for genre in movie.get("genres") or []],
-        "director": ", ".join(directors) or None,
-        "cast": [person["name"] for person in (credits.get("cast") or [])[:CAST_SIZE]],
+        "genres": names(movie.get("genres")),
+        "director": ", ".join(names(crew)) or None,
+        "cast": names(credits.get("cast"))[:CAST_SIZE],
         "overview": movie.get("overview") or None,
         "poster_path": movie.get("poster_path") or None,
         "tmdb_score": movie.get("vote_average") if votes else None,
@@ -84,11 +95,14 @@ def to_row(movie: dict[str, Any], now: datetime) -> dict[str, Any] | None:
 
 
 def save(session: Session, rows: list[dict[str, Any]]) -> None:
-    """OMDB scores are not in the rows, so a refresh keeps them."""
+    """A refresh keeps the OMDB scores, unless TMDB corrected the IMDb id they belong to."""
     if not rows:
         return
     statement = insert(Movie).values(rows)
     updates = {name: statement.excluded[name] for name in rows[0] if name != "tmdb_id"}
+    same_id = Movie.imdb_id.is_not_distinct_from(statement.excluded.imdb_id)
+    for column in OMDB_COLUMNS:
+        updates[column.key] = case((same_id, column), else_=None)
     session.execute(statement.on_conflict_do_update(index_elements=["tmdb_id"], set_=updates))
     session.commit()
 
@@ -108,12 +122,13 @@ def fetch_rows(
 def seed(engine: Engine, client: TmdbClient, movielens: set[int], size: int, now: datetime) -> None:
     ids = choose_ids(client.most_voted_ids(), movielens, size)
     with Session(engine) as session, ThreadPoolExecutor(WORKERS) as pool:
-        fresh = set(
-            session.scalars(
-                select(Movie.tmdb_id).where(Movie.tmdb_fetched_at > now - REFRESH_AFTER)
-            )
-        )
-        waiting = [tmdb_id for tmdb_id in ids if tmdb_id not in fresh]
+        fetched = dict(session.execute(select(Movie.tmdb_id, Movie.tmdb_fetched_at)).all())
+        # Stored movies that are no longer among the most popular stay, so they are refreshed too.
+        waiting = [
+            tmdb_id
+            for tmdb_id in dict.fromkeys([*ids, *fetched])
+            if tmdb_id not in fetched or fetched[tmdb_id] <= now - REFRESH_AFTER
+        ]
         print(f"{len(ids)} movies chosen, {len(waiting)} to fetch")
         saved = 0
         # Saved batch by batch: if TMDB fails, the next run continues from here.

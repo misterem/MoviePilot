@@ -25,7 +25,7 @@ Open http://localhost:8080. The **Status** page shows the four services. API doc
 
 ```bash
 docker compose run --rm seed            # movies from TMDB; run again to continue or refresh
-docker compose run --rm omdb-enricher   # scores from OMDB, up to 1,000 a day; run again each day
+docker compose run --rm omdb-enricher   # scores from OMDB, up to 980 a day; run again each day
 ```
 
 ## Develop

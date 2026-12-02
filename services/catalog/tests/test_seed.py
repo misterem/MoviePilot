@@ -120,15 +120,41 @@ def test_a_short_failure_is_retried(app, stored):
 
 def test_an_old_movie_is_refreshed_and_keeps_its_omdb_scores(app, stored, add_movie):
     add_movie(1, "Old title", tmdb_fetched_at=NOW - timedelta(days=31), imdb_rating=8.3,
-              omdb_fetched_at=NOW)  # fmt: skip
+              imdb_id="tt0211915", omdb_fetched_at=NOW)  # fmt: skip
     run(app, FakeTmdb([[1]]), {1})
     assert stored()[1].title == "Amélie"
     assert stored()[1].imdb_rating == 8.3
 
 
+def test_a_corrected_imdb_id_drops_the_scores_of_the_old_one(app, stored, add_movie):
+    add_movie(1, "Old title", tmdb_fetched_at=NOW - timedelta(days=31), imdb_rating=8.3,
+              imdb_id="tt9", omdb_attempted_at=NOW, omdb_fetched_at=NOW)  # fmt: skip
+    run(app, FakeTmdb([[1]]), {1})
+    movie = stored()[1]
+    assert movie.imdb_id == "tt0211915"
+    assert movie.imdb_rating is movie.omdb_attempted_at is movie.omdb_fetched_at is None
+
+
+def test_a_stored_movie_that_is_no_longer_popular_is_refreshed(app, stored, add_movie):
+    add_movie(9, "Old title", tmdb_fetched_at=NOW - timedelta(days=31))
+    run(app, FakeTmdb([[1]]), {1})
+    assert stored()[9].title == "Amélie"
+
+
+def test_people_and_genres_without_a_name_are_left_out(app, stored):
+    movie = MOVIE | {
+        "genres": [{"id": 1}],
+        "credits": {"cast": [{}, {"name": "Tautou"}], "crew": [{"job": "Director"}]},
+    }
+    run(app, FakeTmdb([[1]], {1: movie}), {1})
+    assert (stored()[1].genres, stored()[1].cast) == ([], ["Tautou"])
+    assert stored()[1].director is None
+
+
 @pytest.mark.parametrize(
     "answer",
     [
+        httpx2.Response(200, json={"results": [None], "total_pages": None}),
         httpx2.Response(401, json={"status_message": "Invalid API key"}),
         httpx2.Response(200, text="<html>"),
         httpx2.Response(200, json=[]),

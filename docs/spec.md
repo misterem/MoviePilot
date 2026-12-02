@@ -108,7 +108,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | NFR1 | Errors use RFC 7807 `application/problem+json` with a stable `type` code |
 | NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings` |
 | NFR3 | `GET /recommendations` p95 < 500 ms (precomputed); agent answer < 15 s |
-| NFR4 | OMDB ≤ 1,000 calls per UTC day: hourly runs reserve calls in catalog before making them. TMDB data stored, refreshed by re-running the seed |
+| NFR4 | OMDB ≤ 1,000 calls per UTC day: runs reserve calls in catalog before making them, 980 a day (20 are kept for a run that crosses midnight). TMDB data stored, refreshed by re-running the seed |
 | NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
 | NFR6 | Secrets in SSM Parameter Store; no keys in the repo |
 | NFR7 | A rating is saved even if the recompute call fails (2 s timeout); the next recompute uses all ratings |

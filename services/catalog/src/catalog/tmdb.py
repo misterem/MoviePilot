@@ -40,8 +40,13 @@ class TmdbClient:
             results = body.get("results")
             if not isinstance(results, list):
                 raise TmdbError("The movie list has no results")
-            yield from (result["id"] for result in results if isinstance(result.get("id"), int))
-            if page >= body.get("total_pages", 0):
+            for result in results:
+                if isinstance(result, dict) and isinstance(result.get("id"), int):
+                    yield result["id"]
+            total_pages = body.get("total_pages")
+            if not isinstance(total_pages, int):
+                raise TmdbError("The movie list does not say how many pages it has")
+            if page >= total_pages:
                 return
 
     def movie(self, tmdb_id: int) -> dict[str, Any]:
@@ -56,7 +61,7 @@ class TmdbClient:
                 if response.status_code != 429 and response.status_code < 500:
                     return self._read(response, path)
                 problem = f"status {response.status_code}"
-            except httpx2.TransportError as error:
+            except httpx2.RequestError as error:
                 problem = type(error).__name__
             if attempt < ATTEMPTS:
                 time.sleep(self._pause_seconds * attempt)

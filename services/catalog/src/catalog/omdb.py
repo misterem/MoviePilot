@@ -15,7 +15,10 @@ from moviepilot_common import ProblemError
 from .models import Movie, OmdbUsage
 from .movies import MAX_ID, SessionDep
 
-DAILY_LIMIT = 1000
+MAX_RESERVATION = 20
+# OMDB allows 1,000 calls per UTC day. One reservation can be used just after midnight, so that many
+# calls are held back.
+DAILY_LIMIT = 1000 - MAX_RESERVATION
 # A movie whose call failed, or was reserved by a job that stopped, is offered again after this.
 RETRY_AFTER = timedelta(hours=1)
 
@@ -40,7 +43,7 @@ def utc_now() -> datetime:
 
 
 class ReservationRequest(BaseModel):
-    limit: int = Field(ge=1, le=100)
+    limit: int = Field(ge=1, le=MAX_RESERVATION)
 
 
 class ReservedMovie(BaseModel):
@@ -70,6 +73,7 @@ def reserve(
     session.execute(insert(OmdbUsage).values(day=today, calls=0).on_conflict_do_nothing())
     # Locked until commit: two jobs cannot reserve the same movies or the same calls.
     usage = session.scalars(select(OmdbUsage).where(OmdbUsage.day == today).with_for_update()).one()
+    left = max(0, DAILY_LIMIT - usage.calls)
     movies = session.scalars(
         select(Movie)
         .where(
@@ -81,14 +85,14 @@ def reserve(
             ),
         )
         .order_by(Movie.tmdb_votes.desc(), Movie.tmdb_id)
-        .limit(min(body.limit, DAILY_LIMIT - usage.calls))
+        .limit(min(body.limit, left))
     ).all()
     for movie in movies:
         movie.omdb_attempted_at = now
     usage.calls += len(movies)
     reservation = Reservation(
         movies=[ReservedMovie(tmdb_id=m.tmdb_id, imdb_id=m.imdb_id) for m in movies],
-        remaining_today=DAILY_LIMIT - usage.calls,
+        remaining_today=left - len(movies),
     )
     session.commit()
     return reservation

@@ -34,7 +34,7 @@ class CatalogClient:
     def _call(self, method: str, path: str, body: dict[str, Any]) -> httpx2.Response:
         try:
             response = self._client.request(method, path, json=body)
-        except httpx2.TransportError as error:
+        except httpx2.RequestError as error:
             raise CatalogError(type(error).__name__) from None
         if not response.is_success:
             raise CatalogError(f"{path} returned status {response.status_code}")

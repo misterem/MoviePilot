@@ -29,7 +29,7 @@ class OmdbClient:
         """All None if OMDB does not have the movie."""
         try:
             response = self._client.get("/", params={"i": imdb_id})
-        except httpx2.TransportError as error:
+        except httpx2.RequestError as error:
             raise OmdbDown(type(error).__name__) from None
         try:
             body = response.json()
@@ -49,17 +49,21 @@ class OmdbClient:
 
 def parse_scores(body: dict[str, Any]) -> dict[str, float | int | None]:
     """OMDB writes "N/A" or leaves a score out when it does not have it."""
-    ratings = {r.get("Source"): r.get("Value") or "" for r in body.get("Ratings") or []}
+    ratings = body.get("Ratings")
+    tomatoes = None
+    for rating in ratings if isinstance(ratings, list) else []:
+        if isinstance(rating, dict) and rating.get("Source") == "Rotten Tomatoes":
+            tomatoes = rating.get("Value")
     return {
         "imdb_rating": _number(body.get("imdbRating"), float, 10),
-        "rt_score": _number(ratings.get("Rotten Tomatoes", "").removesuffix("%"), int, 100),
+        "rt_score": _number(tomatoes, int, 100),
         "metacritic": _number(body.get("Metascore"), int, 100),
     }
 
 
-def _number(text: str | None, kind: type[float] | type[int], highest: int) -> float | int | None:
+def _number(value: Any, kind: type[float] | type[int], highest: int) -> float | int | None:
     try:
-        value = kind(text or "")
+        number = kind(str(value).removesuffix("%"))
     except ValueError:
         return None
-    return value if 0 <= value <= highest else None
+    return number if 0 <= number <= highest else None

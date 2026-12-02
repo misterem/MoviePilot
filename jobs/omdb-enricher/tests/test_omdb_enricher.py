@@ -76,6 +76,8 @@ def test_a_movie_omdb_does_not_have_is_stored_without_scores(error):
     "answer",
     [
         httpx2.ReadTimeout("slow"),
+        httpx2.DecodingError("corrupt"),
+        httpx2.Response(200, json=[]),
         httpx2.Response(500, json={}),
         httpx2.Response(503, text="<html>"),
         {"Response": "False", "Error": "Error getting data."},
@@ -138,6 +140,9 @@ def test_the_job_stops_before_calling_omdb_when_catalog_fails(answer):
         {"imdbRating": "N/A", "Metascore": "N/A", "Ratings": []},
         {"imdbRating": None, "Ratings": None},
         {"imdbRating": "nan", "Metascore": "999"},
+        {"imdbRating": [], "Metascore": ["81"], "Ratings": ["94%", None]},
+        {"Ratings": {"Source": "Rotten Tomatoes"}},
+        {"Ratings": [{"Source": "Rotten Tomatoes", "Value": 5.5}]},
     ],
 )
 def test_missing_scores_are_empty(body):

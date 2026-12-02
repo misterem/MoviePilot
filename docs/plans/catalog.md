@@ -13,7 +13,7 @@
 | OMDB job | Own package that uses catalog over HTTP, so feature 5 wraps it as a Lambda | Command inside catalog (rewritten for the Lambda) |
 | Search | Postgres text match on an accent-free column | Fuzzy search (needs a database extension) |
 
-- **Daily limit:** catalog reserves each OMDB call before it is made, up to 1,000 per UTC day, so a crash cannot exceed it. The job also stops when OMDB says the limit is reached.
+- **Daily limit:** catalog reserves each OMDB call before it is made, up to 980 of OMDB's 1,000 per UTC day, so neither a crash nor a run that crosses midnight exceeds it. The job also stops when OMDB says the limit is reached.
 - **Job endpoints** need a shared secret, because Caddy forwards every path.
 - **Design:** plum background, condensed movie-poster titles. Anything personal to the user is yellow; everyone else's scores are plain. Match % is a ticket stub (feature 4).
 
