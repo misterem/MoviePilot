@@ -27,8 +27,9 @@ def render_contract(service: str) -> str:
 
 
 if __name__ == "__main__":
-    # Settings require a URL, but exporting never connects to the database.
+    # Settings require these, but exporting never connects to the database.
     os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://unused")
+    os.environ.setdefault("ENRICHER_SECRET", "unused")
     for service in SERVICES:
         contract_path(service).write_text(render_contract(service))
         print(f"Wrote {contract_path(service)}")

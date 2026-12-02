@@ -18,6 +18,16 @@ Open http://localhost:8080. The **Status** page shows the four services. API doc
 
 `docker compose down` stops it and keeps the data; `docker compose down -v` also deletes the database.
 
+## Fill the catalog
+1. Put `TMDB_API_KEY` (the v3 key), `OMDB_API_KEY` and `ENRICHER_SECRET` in `.env`.
+2. Download [MovieLens 32M](https://files.grouplens.org/datasets/movielens/ml-32m.zip) (239 MB, non-commercial use) to `data/ml-32m.zip`.
+3. With the stack running:
+
+```bash
+docker compose run --rm seed            # movies from TMDB; run again to continue or refresh
+docker compose run --rm omdb-enricher   # scores from OMDB, up to 980 a day; run again each day
+```
+
 ## Develop
 Needs [uv](https://docs.astral.sh/uv/) and Node 26. Docker must be running for the Python tests.
 
@@ -40,6 +50,7 @@ npm run lint && npm test && npm run build
 | Path | What |
 |---|---|
 | `services/<name>` | One FastAPI service: code, tests and migrations |
+| `jobs/omdb-enricher` | Gets scores from OMDB through catalog's API |
 | `libs/common` | Setup shared by the services; no business logic |
 | `contracts/openapi` | Committed API contracts, exported from the code |
 | `web` | React UI and the Caddy config that serves it and the APIs |

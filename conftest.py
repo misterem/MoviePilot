@@ -27,6 +27,13 @@ def postgres():
         yield container
 
 
+@pytest.fixture(autouse=True)
+def enricher_secret(monkeypatch):
+    """Catalog does not start without it."""
+    monkeypatch.setenv("ENRICHER_SECRET", "test-secret")
+    return "test-secret"
+
+
 @pytest.fixture
 def service_database(postgres, monkeypatch):
     """Returns a function: service name -> URL of its migrated database, as its own role."""

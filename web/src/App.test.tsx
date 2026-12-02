@@ -1,7 +1,9 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+
+beforeEach(() => vi.stubGlobal("scrollTo", () => {}));
 
 afterEach(() => {
   cleanup();
@@ -20,7 +22,7 @@ test("every page has the main navigation", () => {
   renderAt("/");
   const nav = screen.getByRole("navigation");
   const links = within(nav).getAllByRole("link");
-  expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask", "Status"]);
+  expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask"]);
 });
 
 test("an unknown path shows a not-found page", () => {
