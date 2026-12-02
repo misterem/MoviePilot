@@ -67,7 +67,7 @@ def test_details_are_stored(app, stored):
     run(app, FakeTmdb([[1]]), {1})
     movie = stored()[1]
     assert movie.title == "Amélie"
-    assert movie.search_text == "amelie le fabuleux destin d'amelie poulain"
+    assert movie.search_text == "amelie le fabuleux destin damelie poulain"
     assert (movie.year, movie.runtime, movie.director) == (2001, 122, "Jeunet")
     assert movie.genres == ["Comedy"]
     assert len(movie.cast) == 10

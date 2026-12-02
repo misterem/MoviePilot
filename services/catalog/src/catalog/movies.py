@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, false, func, select
 from sqlalchemy.orm import Session
 
 from moviepilot_common import ProblemError
@@ -73,7 +73,10 @@ def list_movies(
 ) -> MoviePage:
     matches = select(Movie)
     # Every word must appear, in any order.
-    for word in normalize(query).split():
+    words = normalize(query).split()
+    if query.strip() and not words:
+        matches = matches.where(false())
+    for word in words:
         matches = matches.where(Movie.search_text.contains(word, autoescape=True))
     if genre is not None:
         matches = matches.where(Movie.genres.contains([genre]))
@@ -94,7 +97,7 @@ def _ordered(movies: Select[tuple[Movie]], sort: Sort) -> Select[tuple[Movie]]:
         movies = movies.order_by(Movie.year.desc().nulls_last())
     elif sort is Sort.imdb:
         movies = movies.order_by(Movie.imdb_rating.desc().nulls_last())
-    # The id makes the order stable, so pages never repeat or miss a movie.
+    # The id makes the order stable. Pages can still overlap if a score changes in between.
     return movies.order_by(Movie.tmdb_votes.desc(), Movie.tmdb_id)
 
 

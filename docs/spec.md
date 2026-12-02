@@ -96,7 +96,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | # | Functional |
 |---|---|
 | FR1 | Sign in with Google; the account is created on first login |
-| FR2 | Search movies; view details with TMDB, IMDb, RT and Metacritic scores |
+| FR2 | Search movies (ignores accents and punctuation); view details with TMDB, IMDb, RT and Metacritic scores |
 | FR3 | Rate 1–5, change/remove a rating, add to watchlist |
 | FR3b | "Rate more" feed suggests movies to rate based on the user's ratings so far |
 | FR4 | After ≥ 10 ratings, show "For you" with match % per movie, and match % on any movie page |

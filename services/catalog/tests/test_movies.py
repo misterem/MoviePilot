@@ -37,8 +37,24 @@ def test_search_ignores_accents_case_and_word_order(client, add_movie, query):
     assert titles(client, query=query) == ["Amélie"]
 
 
+@pytest.mark.parametrize(
+    ("query", "title"),
+    [
+        ("wall-e", "WALL·E"),
+        ("WALL·E", "WALL·E"),
+        ("oceans", "Ocean's Eleven"),
+        ("ocean’s", "Ocean's Eleven"),
+        ("spider man", "Spider-Man"),
+    ],
+)
+def test_search_ignores_punctuation(client, add_movie, query, title):
+    add_movie(1, title)
+    add_movie(2, "Heat")
+    assert titles(client, query=query) == [title]
+
+
 @pytest.mark.parametrize("query", ["%", "_", "\\"])
-def test_search_treats_wildcards_as_text(client, add_movie, query):
+def test_search_for_only_punctuation_finds_nothing(client, add_movie, query):
     add_movie(1, "Heat")
     assert titles(client, query=query) == []
 
