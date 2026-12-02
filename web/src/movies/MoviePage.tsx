@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, useApi } from "../api";
 import { usePageTitle } from "../usePageTitle";
-import { MISSING, outOfTen, percent, runtime } from "./format";
+import { MISSING, outOfTen, runtime } from "./format";
 import { Poster } from "./Poster";
 import { Value } from "./Value";
 import type { MovieDetail } from "./types";
@@ -30,7 +30,7 @@ function Movie({ id }: { id: string }) {
   const heading = useRef<HTMLHeadingElement>(null);
 
   // "Try again" disappears once it worked; the keyboard continues at the title.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (movie && retried) heading.current?.focus();
   }, [movie, retried]);
 
@@ -63,7 +63,6 @@ function Movie({ id }: { id: string }) {
         </div>
         <dl className="scores">
           <Score name="IMDb" value={outOfTen(movie.imdb_rating)} />
-          <Score name="Rotten Tomatoes" value={percent(movie.rt_score)} />
           <Score name="Metacritic" value={movie.metacritic?.toString() ?? MISSING} />
           <Score name="TMDB" value={outOfTen(movie.tmdb_score)} />
         </dl>

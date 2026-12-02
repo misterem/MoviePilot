@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { getJson } from "../api";
 import { outOfTen } from "./format";
@@ -23,7 +23,8 @@ export function MovieList({ search }: { search: string }) {
   // Where a keyboard user continues: the first movie the button added.
   const [focusIndex, setFocusIndex] = useState<number>();
 
-  useEffect(() => {
+  // A layout effect, so the focus moves in the same step as the movies appear.
+  useLayoutEffect(() => {
     if (focusIndex === undefined) return;
     list.current?.querySelectorAll("a")[focusIndex]?.focus({ preventScroll: true });
   }, [focusIndex]);

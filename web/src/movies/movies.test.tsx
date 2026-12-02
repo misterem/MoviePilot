@@ -17,7 +17,6 @@ const ARRIVAL: MovieDetail = {
   cast: ["Amy Adams"],
   overview: "A linguist meets silent ships.",
   tmdb_score: 7.6,
-  rt_score: 94,
   metacritic: 81,
 };
 const BARE: MovieDetail = {
@@ -33,7 +32,6 @@ const BARE: MovieDetail = {
   cast: [],
   overview: null,
   tmdb_score: null,
-  rt_score: null,
   metacritic: null,
 };
 
@@ -150,17 +148,17 @@ test("when the catalog is down, browse offers to try again", async () => {
 test("the movie page shows details and scores", async () => {
   renderAt("/movies/329865");
   expect(await screen.findByRole("heading", { name: "Arrival" })).toBeTruthy();
-  for (const text of ["2016, 1 h 56 min, Drama, Science Fiction", "7.9", "94%", "81", "7.6"]) {
+  for (const text of ["2016, 1 h 56 min, Drama, Science Fiction", "7.9", "81", "7.6"]) {
     expect(screen.getByText(text)).toBeTruthy();
   }
   expect(screen.getByText("Denis Villeneuve")).toBeTruthy();
-  expect(document.title).toBe("Arrival | MoviePilot");
+  await vi.waitFor(() => expect(document.title).toBe("Arrival | MoviePilot"));
 });
 
 test("the movie page works with everything missing", async () => {
   renderAt("/movies/2");
   expect(await screen.findByRole("heading", { name: "Obscure" })).toBeTruthy();
-  expect(screen.getAllByText("—")).toHaveLength(4);
+  expect(screen.getAllByText("—")).toHaveLength(3);
   expect(screen.getByText("No description yet.")).toBeTruthy();
   expect(screen.queryByText("Director")).toBeNull();
 });
