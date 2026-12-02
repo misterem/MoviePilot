@@ -6,19 +6,17 @@
 - **Pain:** aggregate scores (IMDb, RT) describe the average viewer, not *you*. MoviePilot predicts how much **you** will like a movie and says why.
 
 ## 2. Solution and scope
-| Core features |
-|---|
-| Sign up, rate movies 1–5, watchlist |
-| Personal match % and a "For you" list |
-| "Why you'll like it" explanation per movie (RAG) |
-| "What should I watch?" natural-language agent |
-| Movie data from TMDB + IMDb/RT/Metacritic from OMDB |
+- Google sign-in, rate movies 1–5, watchlist
+- Personal match % and a "For you" list
+- "Why you'll like it" explanation per movie (RAG)
+- "What should I watch?" natural-language agent
+- Movie data from TMDB + IMDb/RT/Metacritic from OMDB
 
 ## 3. User flow
-1. **Sign up / log in** → JWT.
+1. **Sign in with Google:** users-ratings verifies Google's ID token, creates the user on first login, and issues our own JWT.
 2. **Onboarding (adaptive):** start with a few well-known movies. After each rating, the next movies to rate come from the recommender, chosen using what you've rated so far (likely seen, and informative about your taste), not at random. Options per movie: 1–5 ★, "haven't seen", "want to watch". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
 3. **For you:** ranked list with match %, IMDb/RT/Metacritic scores; expand → *Why you'll like it*.
-4. **Movie page:** details + scores + match % + rate it. A new rating goes to an SQS event → the profile is recomputed → the list refreshes.
+4. **Movie page:** details + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
 5. **Ask bar:** "something like Arrival but lighter, under 2h" → agent → 3–5 picks with reasons.
 
 ```mermaid
@@ -26,18 +24,21 @@ sequenceDiagram
   actor U as User
   participant W as Web UI
   participant R as users-ratings
-  participant Q as SQS
   participant Rec as recommender
   participant C as catalog
   participant AI as ai
-  Note over U,AI: 1. Onboarding (adaptive)
+  Note over U,AI: 1. Sign in and onboarding (adaptive)
+  U->>W: sign in with Google
+  W->>R: POST /auth/google (ID token)
+  R-->>W: our JWT
   loop until 10 ratings (also the "rate more" feed later)
     W->>Rec: GET /recommendations/{user}/to-rate
     Rec-->>W: next movies to rate
     U->>W: rate, skip, or want to watch
     W->>R: POST /ratings
-    R->>Q: RatingCreated
-    Q-)Rec: recompute taste profile (async)
+    R->>R: save rating
+    R->>Rec: POST /profiles/{user}/recompute (all ratings)
+    R-->>W: saved, even if recompute fails
   end
   Note over U,AI: 2. For you
   U->>W: open "For you"
@@ -62,7 +63,8 @@ flowchart LR
   UI --> CAT[catalog]
   UI --> REC[recommender]
   UI --> AI[ai]
-  USR -- RatingCreated --> SQS[(SQS)] --> REC
+  USR -- recompute profile --> REC
+  USR --> GOO[(Google sign-in)]
   REC --> CAT
   REC --> USR
   AI --> REC
@@ -75,12 +77,12 @@ flowchart LR
 ```
 | Service | Responsibility | Owns |
 |---|---|---|
-| **users-ratings** | Accounts, JWT auth, ratings, watchlist; publishes `RatingCreated` | `users`, `ratings`, `watchlist` |
+| **users-ratings** | Google sign-in, our JWT, ratings, watchlist; asks the recommender to recompute after each rating | `users`, `ratings`, `watchlist` |
 | **catalog** | Movie search/details; TMDB fetch + cache; stores OMDB scores | `movies`, `movie_chunks`; TMDB client |
 | **recommender** | Taste profile + match % + ranked recommendations. **Same API across model versions** | `taste_profiles`, `recommendations`; model artifact in S3 |
 | **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Bedrock client |
 
-Rules: one RDS instance with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service publishes `contracts/openapi/<service>.json`.
+Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service publishes `contracts/openapi/<service>.json`.
 
 **Recommender versions (swap without API change):**
 - **v1 content-based:** movie embedding (Titan, from overview + genres + director + cast). Profile = rating-weighted mean of rated movies' vectors. Match % = scaled cosine similarity.
@@ -93,24 +95,25 @@ Rules: one RDS instance with **a schema per service**. A service never reads ano
 ## 5. Requirements
 | # | Functional |
 |---|---|
-| FR1 | Register/login with email + password |
+| FR1 | Sign in with Google; the account is created on first login |
 | FR2 | Search movies; view details with TMDB, IMDb, RT and Metacritic scores |
 | FR3 | Rate 1–5, change/remove a rating, add to watchlist |
 | FR3b | "Rate more" feed suggests movies to rate based on the user's ratings so far |
-| FR4 | After ≥ 10 ratings, show "For you" with match % per movie |
-| FR5 | Show match % on any movie page |
-| FR6 | "Why you'll like it" explanation for a recommended movie |
-| FR7 | Natural-language ask → 3–5 picks with reasons |
+| FR4 | After ≥ 10 ratings, show "For you" with match % per movie, and match % on any movie page |
+| FR5 | "Why you'll like it" explanation for a recommended movie |
+| FR6 | Natural-language ask → 3–5 picks with reasons |
 
 | # | Non-functional |
 |---|---|
 | NFR1 | Errors use RFC 7807 `application/problem+json` with a stable `type` code |
 | NFR2 | Degrade, don't fail: TMDB down → cached data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings` |
 | NFR3 | `GET /recommendations` p95 < 500 ms (precomputed); agent answer < 15 s |
-| NFR4 | OMDB ≤ 1,000 calls/day (scheduled batches); TMDB results cached |
+| NFR4 | OMDB ≤ 1,000 calls/day (hourly batches; catalog tracks the daily count); TMDB results cached |
 | NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
 | NFR6 | Secrets in SSM Parameter Store; no keys in the repo |
-| NFR7 | Failed SQS messages go to a DLQ after 3 tries |
+| NFR7 | A rating is saved even if the recompute call fails (2 s timeout); the next recompute uses all ratings |
+| NFR8 | Data survives EC2 stop or termination (separate EBS volume). `pg_dump` to S3 at boot, before deploys and every 2 h: losing the disk costs at most ~2 h of running time |
+| NFR9 | After a start, every service comes back without manual steps. **Known limit:** the AWS account stops EC2 several times a day, so the site is down until it is started again |
 
 ## 6. Data model
 ```mermaid
@@ -124,7 +127,7 @@ erDiagram
 ```
 | Entity | Key fields |
 |---|---|
-| user | id, email, password_hash, created_at |
+| user | id, google_sub (unique), email, name, created_at |
 | movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster, tmdb_score, imdb_rating, rt_score, metacritic, omdb_fetched_at, embedding vector |
 | rating | user_id, tmdb_id, stars (1–5), updated_at — PK (user_id, tmdb_id) |
 | watchlist | user_id, tmdb_id, added_at |
@@ -132,51 +135,61 @@ erDiagram
 | taste_profile | user_id, vector, top_genres, rating_count, version, updated_at |
 | recommendation | user_id, tmdb_id, match_pct, model_version, computed_at |
 
-Catalog seed: ~5,000 popular movies that are both in TMDB and MovieLens. OMDB enrichment is spread over ~5 days by the scheduled Lambda.
+Catalog seed: ~5,000 popular movies that are both in TMDB and MovieLens. OMDB scores fill in over ≥ 5 days; runs missed while EC2 is off resume later.
 
 ## 7. Cloud architecture
 ```mermaid
 flowchart TB
+  B[Browser] -- "HTTPS, our subdomain" --> CD
   GH[GitHub Actions] -- push images --> ECR[(ECR)]
-  GH -- deploy via SSM --> EC2
+  GH -- "deploy via SSM, if running" --> EC2
   subgraph AWS
-    subgraph EC2[EC2 — docker compose]
-      NG[nginx + React build]
-      S1[users-ratings]; S2[catalog]; S3s[recommender]; S4[ai]
+    subgraph EC2[EC2 + Elastic IP, docker compose]
+      CD[Caddy + React build]
+      S1[users-ratings]
+      S2[catalog]
+      S3s[recommender]
+      S4[ai]
+      PG[(Postgres + pgvector)]
     end
-    RDS[(RDS Postgres + pgvector)]
-    SQS[(SQS + DLQ)]
-    EB[EventBridge schedule] --> L[Lambda omdb-enricher]
-    S3b[(S3: model artifacts, MovieLens)]
+    EBS[(EBS data volume)]
+    EB[EventBridge hourly] --> L[Lambda omdb-enricher]
+    S3b[(S3: backups, models, MovieLens)]
     BR[Bedrock]
     SSM[SSM Parameter Store]
     CW[CloudWatch logs]
   end
-  EC2 --> RDS & SQS & S3b & BR & SSM & CW
-  L --> S2
+  PG --> EBS
+  ECR -- pull on boot --> EC2
+  EC2 --> S3b & BR & SSM & CW
+  L --> CD
   S4 --> LF[Langfuse Cloud]
 ```
-EC2 accesses AWS through an IAM instance role (no static keys).
+- **Domain:** a subdomain we own points (A record) to the Elastic IP. Caddy gets and renews the HTTPS certificate; certificates are kept on the data volume.
+- **Boot:** mount the volume, pull the latest images from ECR, start docker compose. If the pull fails, start the images already on disk.
+- **Access:** EC2 uses an IAM instance role (no static keys). The Lambda calls catalog over HTTPS with a shared secret.
 
 ## 8. Test plan
 | Level | What | Tools |
 |---|---|---|
 | Unit | Profile math, match % scaling, error mapping, agent nodes | pytest |
-| Service | Each API against a real Postgres; TMDB/OMDB mocked | pytest + testcontainers, respx |
-| AWS mocks | SQS publish/consume, S3 model load | moto |
+| Service | Each API against a real Postgres; TMDB/OMDB/Google mocked; rating saved when the recommender is down | pytest + testcontainers, respx |
+| AWS mocks | S3 model load and backup upload | moto |
+| Recovery | Stop/start EC2 and restore an S3 backup into an empty database, checked before demo day | manual checklist |
 | LLM | Bedrock stubbed with a fake LLM; assert the agent calls the right tools for fixed prompts | LangChain fake chat model |
 | Contract | Responses match `contracts/openapi/*.json` | schemathesis |
 | Model quality | v1 vs v2 on a MovieLens holdout (RMSE, precision@10) | offline script |
-| UI | Components + one end-to-end run of the main flow | Vitest, Playwright |
+| UI | Components + one end-to-end run of the main flow (fake sign-in, test environment only) | Vitest, Playwright |
 
 CI (GitHub Actions, every PR): ruff + tests for every service + UI build. CD on merge to `main`: build → ECR → deploy to EC2.
 
 ## 9. Key decisions
 | Decision | Chosen | Alternatives considered |
 |---|---|---|
-| Service split | 4 Python services | 2 services (grows into a monolith); TS + Python (two toolchains) |
+| Service split | 4 Python services | 2 services (monolith); TS + Python (two toolchains) |
 | Recommender | v1 content-based → v2 MovieLens MF, same API | CF on our own users only (cold start: too few users) |
 | AI | Agent + RAG explanations | Generic chat (side feature, not a user need) |
 | LLM | Claude + Titan on Bedrock | Anthropic API, OpenAI |
-| Auth | JWT in users-ratings | Cognito (more setup; can swap later) |
-| Vector store | pgvector in RDS | Separate vector DB |
+| Auth | Google sign-in + our JWT | Own passwords; Cognito (both more work) |
+| Profile update | Direct HTTP call | SQS (not needed at this traffic) |
+| Database | Postgres + pgvector container on EC2, backups in S3 | RDS (not needed); separate vector DB |
