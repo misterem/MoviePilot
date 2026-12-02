@@ -2,4 +2,6 @@
 
 Rate movies you've seen, get a personal match % on every movie, and ask for what to watch next.
 
-See [docs/spec.md](docs/spec.md) for the design.
+- [Spec](docs/spec.md): the design
+- [Roadmap](docs/roadmap.md): feature order and status
+- [Contributing](CONTRIBUTING.md): how changes are made
