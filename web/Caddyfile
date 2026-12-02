@@ -15,6 +15,11 @@
 	handle /api/* {
 		error 404
 	}
+	# Built files have a new name in every release, so a missing one is a 404, not the UI.
+	handle /assets/* {
+		root * /srv
+		file_server
+	}
 	handle {
 		root * /srv
 		try_files {path} /index.html
@@ -26,6 +31,10 @@
 		header Content-Type application/problem+json
 		@down expression {err.status_code} in [502, 503, 504]
 		respond @down `{"type":"urn:moviepilot:problem:service_unavailable","title":"The service is unavailable","status":{err.status_code}}` {err.status_code}
-		respond `{"type":"urn:moviepilot:problem:not_found","title":"{err.status_text}","status":{err.status_code}}` {err.status_code}
+		@missing expression {err.status_code} == 404
+		respond @missing `{"type":"urn:moviepilot:problem:not_found","title":"Not Found","status":404}` 404
+		@method expression {err.status_code} == 405
+		respond @method `{"type":"urn:moviepilot:problem:method_not_allowed","title":"Method Not Allowed","status":405}` 405
+		respond `{"type":"urn:moviepilot:problem:http_{err.status_code}","title":"{err.status_text}","status":{err.status_code}}` {err.status_code}
 	}
 }
