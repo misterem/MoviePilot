@@ -1,0 +1,84 @@
+name: moviepilot
+
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 20s
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: moviepilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      USERS_RATINGS_DB_PASSWORD: ${USERS_RATINGS_DB_PASSWORD:?}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?}
+      RECOMMENDER_DB_PASSWORD: ${RECOMMENDER_DB_PASSWORD:?}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:?}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # TCP on purpose: while the init script runs, Postgres listens only on its socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "moviepilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  users-ratings:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: users-ratings
+    environment:
+      DATABASE_URL: postgresql+psycopg://users_ratings:${USERS_RATINGS_DB_PASSWORD:?}@postgres:5432/moviepilot
+
+  catalog:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: catalog
+    environment:
+      DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:?}@postgres:5432/moviepilot
+
+  recommender:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: recommender
+    environment:
+      DATABASE_URL: postgresql+psycopg://recommender:${RECOMMENDER_DB_PASSWORD:?}@postgres:5432/moviepilot
+
+  ai:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: ai
+    environment:
+      DATABASE_URL: postgresql+psycopg://ai:${AI_DB_PASSWORD:?}@postgres:5432/moviepilot
+
+  web:
+    build: web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on: [users-ratings, catalog, recommender, ai]
+
+volumes:
+  postgres-data:

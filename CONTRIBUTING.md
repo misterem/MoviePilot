@@ -17,4 +17,3 @@ Keep PRs small enough to review in one sitting; split the feature if needed.
 - **Tests:** external services (TMDB, OMDB, Google, Bedrock, S3) are mocked. CI needs no real keys.
 - **Secrets:** local `.env` or SSM Parameter Store, never in the repo. List variable names in `.env.example`.
 - **Data:** datasets and model files are not committed.
-- **Spec length:** `docs/spec.md` stays within 4 pages. When adding, cut something.

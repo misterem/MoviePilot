@@ -82,7 +82,7 @@ flowchart LR
 | **recommender** | Taste profile + match % + ranked recommendations. **Same API across model versions** | `taste_profiles`, `recommendations`; model artifact in S3 |
 | **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Bedrock client |
 
-Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service publishes `contracts/openapi/<service>.json`.
+Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`.
 
 **Recommender versions (swap without API change):**
 - **v1 content-based:** movie embedding (Titan, from overview + genres + director + cast). Profile = rating-weighted mean of rated movies' vectors. Match % = scaled cosine similarity.

@@ -1,0 +1,46 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import { App } from "./App";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+test("every page has the main navigation", () => {
+  renderAt("/");
+  const nav = screen.getByRole("navigation");
+  const links = within(nav).getAllByRole("link");
+  expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask", "Status"]);
+});
+
+test("an unknown path shows a not-found page", () => {
+  renderAt("/nope");
+  expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
+});
+
+test("the status page shows which service is down", async () => {
+  vi.stubGlobal("fetch", (url: string) =>
+    Promise.resolve(new Response(null, { status: url === "/api/catalog/health" ? 503 : 200 })),
+  );
+  renderAt("/status");
+  expect(await screen.findByText("catalog: down")).toBeTruthy();
+  for (const name of ["users-ratings", "recommender", "ai"]) {
+    expect(await screen.findByText(`${name}: up`)).toBeTruthy();
+  }
+});
+
+test("a service that cannot be reached is shown as down", async () => {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("network error")));
+  renderAt("/status");
+  expect(await screen.findByText("ai: down")).toBeTruthy();
+});

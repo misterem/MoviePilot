@@ -1,0 +1,17 @@
+/* Plain on purpose: the visual design is agreed in feature 2. */
+body {
+  margin: 0 auto;
+  max-width: 60rem;
+  padding: 1rem;
+  font-family: system-ui, sans-serif;
+}
+
+header,
+nav {
+  display: flex;
+  gap: 1rem;
+}
+
+nav a.active {
+  font-weight: bold;
+}
