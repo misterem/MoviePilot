@@ -1,8 +1,10 @@
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from recommender.models import DIMENSIONS
+from recommender.models import DIMENSIONS, MovieVector, TasteProfile
 
 
 def axis(index: int, other: int | None = None, weight: float = 0.0) -> np.ndarray:
@@ -163,3 +165,27 @@ def test_before_the_embed_job_has_run(recompute, as_user):
     dana = as_user(DANA)
     for path in ["", "/movies/100", "/to-rate"]:
         assert_problem(dana.get(f"/recommendations/{DANA}{path}"), 503, "embeddings_missing")
+
+
+def test_movies_with_the_same_match_pct_keep_their_order_by_similarity(
+    engine, add_movies, recompute, as_user
+):
+    # With 300 movies, about 3 share each match %; the list must still be best first.
+    rng = np.random.default_rng(0)
+    vectors = {}
+    for tmdb_id in range(1000, 1300):
+        vector = np.zeros(DIMENSIONS, dtype=np.float32)
+        vector[:20] = rng.normal(size=20)
+        vectors[tmdb_id] = vector / np.linalg.norm(vector)
+    add_movies(vectors)
+    ratings = {m: 5 for m in range(1000, 1005)} | {m: 1 for m in range(1005, 1010)}
+    recompute(DANA, ratings)
+
+    with Session(engine) as session:
+        profile = np.array(session.get(TasteProfile, DANA).vector)
+        rows = session.execute(select(MovieVector.tmdb_id, MovieVector.centered)).all()
+    similarity = {tmdb_id: float(np.dot(centered, profile)) for tmdb_id, centered in rows}
+    expected = sorted(set(similarity) - set(ratings), key=lambda m: -similarity[m])[:100]
+
+    body = as_user(DANA).get(f"/recommendations/{DANA}?limit=100").json()
+    assert [item["tmdb_id"] for item in body["items"]] == expected

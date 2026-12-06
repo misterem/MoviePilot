@@ -38,14 +38,23 @@ def taste_vector(rated: Sequence[tuple[np.ndarray, int]]) -> np.ndarray | None:
     return None if length < 1e-6 else (profile / length).astype(np.float32)
 
 
+def match_ranks(similarities: np.ndarray) -> np.ndarray:
+    """Each movie's place when sorted by similarity to the profile: 1 for the most similar.
+    Equal similarities keep their input order."""
+    ranks = np.empty(len(similarities), dtype=int)
+    ranks[np.argsort(-similarities, kind="stable")] = np.arange(1, len(similarities) + 1)
+    return ranks
+
+
 def match_percentages(similarities: np.ndarray) -> np.ndarray:
     """Match % for each movie: its rank among all of them by similarity to the profile, scaled to
-    1-99. 90 % means a better match than about 90 % of the catalog."""
+    1-99. 90 % means a better match than about 90 % of the catalog. Follows `match_ranks`, so a
+    better rank never has a lower match %."""
     count = len(similarities)
     if count == 1:
         return np.array([99])
-    ranks = similarities.argsort().argsort()  # 0 for the least similar
-    return np.floor(1 + 98 * ranks / (count - 1) + 0.5).astype(int)
+    beaten = count - match_ranks(similarities)  # 0 for the least similar
+    return np.floor(1 + 98 * beaten / (count - 1) + 0.5).astype(int)
 
 
 def pick_to_rate(candidates: np.ndarray, answered: np.ndarray, limit: int) -> list[int]:

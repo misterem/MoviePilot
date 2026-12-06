@@ -74,7 +74,7 @@ def recommendations(
     rows = session.scalars(
         select(Recommendation)
         .where(Recommendation.user_id == user_id, Recommendation.tmdb_id.not_in(rated))
-        .order_by(Recommendation.match_pct.desc(), Recommendation.tmdb_id)
+        .order_by(Recommendation.rank)
         .limit(limit)
     ).all()
     return RecommendationList(

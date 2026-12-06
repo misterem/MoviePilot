@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from .auth import MAX_ID, UserId, require_internal_secret
 from .models import MODEL_VERSION, MovieVector, Recommendation, TasteProfile
-from .taste import match_percentages, taste_vector
+from .taste import match_percentages, match_ranks, taste_vector
 
 router = APIRouter(tags=["profiles"], dependencies=[Depends(require_internal_secret)])
 
@@ -74,7 +74,9 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int]) -> None:
     rows = session.execute(
         select(MovieVector.tmdb_id, similarity).where(MovieVector.centered.is_not(None))
     ).all()
-    percentages = match_percentages(np.array([s for _, s in rows]))
+    similarities = np.array([s for _, s in rows])
+    percentages = match_percentages(similarities)
+    ranks = match_ranks(similarities)
     now = datetime.now(UTC)
     session.execute(
         insert(Recommendation),
@@ -83,10 +85,11 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int]) -> None:
                 "user_id": user_id,
                 "tmdb_id": tmdb_id,
                 "match_pct": int(pct),
+                "rank": int(rank),
                 "model_version": MODEL_VERSION,
                 "computed_at": now,
             }
-            for (tmdb_id, _), pct in zip(rows, percentages, strict=True)
+            for (tmdb_id, _), pct, rank in zip(rows, percentages, ranks, strict=True)
         ],
     )
 

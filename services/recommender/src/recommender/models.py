@@ -54,13 +54,12 @@ class Recommendation(Base):
     recompute, so reading the list or one movie's match is a single indexed query (NFR3)."""
 
     __tablename__ = "recommendations"
-    __table_args__ = (
-        # Postgres reads the index backwards for the best matches first.
-        Index("recommendations_by_match", "user_id", "match_pct"),
-    )
+    __table_args__ = (Index("recommendations_by_rank", "user_id", "rank"),)
 
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     tmdb_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     match_pct: Mapped[int] = mapped_column(SmallInteger)
+    # 1 is the best match. Many movies share a match %, so the list is sorted by this.
+    rank: Mapped[int]
     model_version: Mapped[str] = mapped_column(Text)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -3,7 +3,13 @@
 import numpy as np
 import pytest
 
-from recommender.taste import center, match_percentages, pick_to_rate, taste_vector
+from recommender.taste import (
+    center,
+    match_percentages,
+    match_ranks,
+    pick_to_rate,
+    taste_vector,
+)
 
 
 def unit(*values: float) -> np.ndarray:
@@ -85,3 +91,15 @@ def test_asks_for_no_more_than_there_are():
     candidates = np.stack([unit(1, 0)])
     assert pick_to_rate(candidates, np.empty((0, 2)), limit=5) == [0]
     assert pick_to_rate(np.empty((0, 2)), np.empty((0, 2)), limit=5) == []
+
+
+def test_ranks_put_the_most_similar_first():
+    assert match_ranks(np.array([0.1, 0.9, -0.5, 0.4])).tolist() == [3, 1, 4, 2]
+
+
+def test_equal_similarities_get_ranks_and_percentages_in_the_same_order():
+    similarities = np.array([0.5, 0.2, 0.5, 0.5, 0.2])
+    ranks = match_ranks(similarities)
+    percentages = match_percentages(similarities)
+    by_rank = [int(percentages[i]) for i in np.argsort(ranks)]
+    assert by_rank == sorted(by_rank, reverse=True)
