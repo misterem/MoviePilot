@@ -103,7 +103,8 @@ def test_any_movie_has_a_match_rated_or_not(catalog, recompute, as_user):
     unseen_scifi = dana.get(f"/recommendations/{DANA}/movies/111").json()
     assert liked["tmdb_id"] == 100
     assert liked["match_pct"] > 80 > 20 > disliked["match_pct"]
-    assert unseen_scifi["match_pct"] > 70
+    # The 12 science fiction movies take the top third of 36: 68 % or more.
+    assert unseen_scifi["match_pct"] >= 68
 
 
 def test_a_movie_without_an_embedding_has_no_match(catalog, recompute, as_user):
