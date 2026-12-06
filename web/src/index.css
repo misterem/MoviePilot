@@ -343,6 +343,12 @@ main > [role="status"] {
   gap: 0.25rem;
 }
 
+/* Google's button is a light iframe. If its color scheme differs from the page's dark one, the
+   browser paints a white box behind it. */
+.google-sign-in > span:first-child {
+  color-scheme: light;
+}
+
 .link-button {
   min-height: 2.75rem;
   padding: 0;
