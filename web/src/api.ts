@@ -35,13 +35,16 @@ export async function sendJson<T = undefined>(
 
 type Result<T> = { data?: T; error?: unknown };
 
-/** Loads a path. Neither data nor error is set while it is loading. */
-export function useApi<T>(path: string): Result<T> & { retried: boolean; retry: () => void } {
+/** Loads a path; null loads nothing. Neither data nor error is set while it is loading. */
+export function useApi<T>(
+  path: string | null,
+): Result<T> & { retried: boolean; retry: () => void } {
   const [attempt, setAttempt] = useState(0);
   const request = `${attempt} ${path}`;
   const [result, setResult] = useState<Result<T> & { request?: string }>({});
 
   useEffect(() => {
+    if (path === null) return;
     const controller = new AbortController();
     getJson<T>(path, controller.signal).then(
       (data) => setResult({ request, data }),

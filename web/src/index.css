@@ -539,6 +539,117 @@ h2 {
   margin-top: 1rem;
 }
 
+/* Match %: a yellow ticket stub, because it is personal. The notches are cut with gradients. */
+.match {
+  --notch: 6px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 0 50%, transparent var(--notch), var(--bulb) calc(var(--notch) + 0.5px))
+      left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, transparent var(--notch), var(--bulb) calc(var(--notch) + 0.5px))
+      right / 51% 100% no-repeat;
+  color: var(--house);
+  font-family: var(--title-font);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.match-small {
+  position: relative;
+  width: 76px;
+  height: 36px;
+  margin-top: -14px;
+  font-size: 1.5rem;
+}
+
+.match-medium {
+  --notch: 9px;
+  width: 132px;
+  height: 64px;
+  font-size: 2.5rem;
+}
+
+.match-large {
+  --notch: 10px;
+  width: 148px;
+  height: 72px;
+  font-size: 3rem;
+}
+
+.match-and-scores {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem 2.25rem;
+}
+
+.match-row {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+}
+
+.match-label {
+  color: var(--bulb);
+  font-weight: 600;
+}
+
+.match-hint {
+  margin: 0;
+}
+
+/* For you: the best match, large, above the grid. */
+.top-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2.25rem;
+  margin-top: 1.25rem;
+  padding: 1.75rem;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.top-pick .poster {
+  flex: none;
+  width: min(220px, 100%);
+}
+
+.top-pick-text {
+  display: flex;
+  flex: 1 1 26rem;
+  flex-direction: column;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.top-pick-text p {
+  margin: 0;
+}
+
+.top-pick-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
+}
+
+.top-pick-title {
+  margin: 0;
+  font: 800 2.75rem/1 var(--title-font);
+  overflow-wrap: anywhere;
+}
+
+.top-pick-overview {
+  max-width: 62ch;
+}
+
+.for-you-grid {
+  margin-top: 2rem;
+}
+
 /* Phone: the navigation moves to the bottom, within reach of the thumb. */
 @media (max-width: 40rem) {
   .page {

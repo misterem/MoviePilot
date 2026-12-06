@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { Link, useParams } from "react-router";
 import { MovieActions } from "../account/MovieActions";
 import { ApiError, useApi } from "../api";
+import { MovieMatch } from "../recommendations/Match";
 import { usePageTitle } from "../usePageTitle";
 import { MISSING, outOfTen, runtime } from "./format";
 import { Poster } from "./Poster";
@@ -62,11 +63,14 @@ function Movie({ id }: { id: string }) {
           <h1 className="movie-title" ref={heading} tabIndex={-1}>{movie.title}</h1>
           <p className="quiet">{facts.filter(Boolean).join(", ")}</p>
         </div>
-        <dl className="scores">
-          <Score name="IMDb" value={outOfTen(movie.imdb_rating)} />
-          <Score name="Metacritic" value={movie.metacritic?.toString() ?? MISSING} />
-          <Score name="TMDB" value={outOfTen(movie.tmdb_score)} />
-        </dl>
+        <div className="match-and-scores">
+          <MovieMatch tmdbId={movie.tmdb_id} />
+          <dl className="scores">
+            <Score name="IMDb" value={outOfTen(movie.imdb_rating)} />
+            <Score name="Metacritic" value={movie.metacritic?.toString() ?? MISSING} />
+            <Score name="TMDB" value={outOfTen(movie.tmdb_score)} />
+          </dl>
+        </div>
         <MovieActions tmdbId={movie.tmdb_id} />
         <p className="movie-overview">{movie.overview ?? "No description yet."}</p>
         <dl className="credits">
@@ -88,7 +92,7 @@ function Movie({ id }: { id: string }) {
   );
 }
 
-function Score({ name, value }: { name: string; value: string }) {
+export function Score({ name, value }: { name: string; value: string }) {
   return (
     <div>
       <dt>{name}</dt>

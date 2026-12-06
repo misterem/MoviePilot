@@ -11,7 +11,7 @@ export function Progress({ rated }: { rated: number }) {
         <p className="quiet">
           {left
             ? `Rate ${left} more to open your list.`
-            : "That is enough for your list. Recommendations are coming soon."}
+            : "Your list is open. More ratings make it better."}
         </p>
       </div>
       <div
