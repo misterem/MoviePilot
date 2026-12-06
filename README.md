@@ -10,7 +10,7 @@ Rate movies you've seen, get a personal match % on every movie, and ask for what
 Needs Docker.
 
 ```bash
-cp .env.example .env   # first time only
+cp .env.example .env   # first time only, then set JWT_SECRET (see below)
 docker compose up --build
 ```
 
