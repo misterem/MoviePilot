@@ -14,7 +14,7 @@
 
 ## 3. User flow
 1. **Sign in with Google:** users-ratings verifies Google's ID token, creates the user on first login, and issues our own JWT in an HttpOnly cookie (7 days; sign-out deletes it). Every service gets the cookie on the one origin and can check the JWT with the shared `JWT_SECRET`.
-2. **Onboarding (adaptive):** start with a few well-known movies. After each rating, the next movies to rate come from the recommender, chosen using what you've rated so far (likely seen, and informative about your taste), not at random. Options per movie: 1–5 ★, "haven't seen", "want to watch". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
+2. **Onboarding (adaptive):** start with a few well-known movies. After each answer, the next movies to rate come from the recommender, chosen using what you've answered so far (likely seen, and informative about your taste), not at random: among the 1,000 most popular movies not yet answered, each pick is well known but unlike the movies already answered or picked. Options per movie: 1–5 ★, "haven't seen", "want to watch". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
 3. **For you:** ranked list with match %, IMDb/Metacritic scores; expand → *Why you'll like it*.
 4. **Movie page:** details + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
 5. **Ask bar:** "something like Arrival but lighter, under 2h" → agent → 3–5 picks with reasons.
@@ -74,22 +74,23 @@ flowchart LR
   LMB[Lambda omdb-enricher] --> CAT
   LMB --> OMDB[(OMDB API)]
   AI --> BR[(Bedrock: Claude + Titan)]
+  REC -- embed job --> BR
 ```
 | Service | Responsibility | Owns |
 |---|---|---|
 | **users-ratings** | Google sign-in, our JWT, ratings, watchlist, "haven't seen" answers; asks the recommender to recompute after each rating | `users`, `ratings`, `watchlist`, `not_seen` |
 | **catalog** | Movie search/details from its own tables; a seed command fetches and refreshes TMDB data; hands out OMDB calls within the daily limit and stores the scores | `movies`, `omdb_usage`, `movie_chunks`; TMDB client |
-| **recommender** | Taste profile + match % + ranked recommendations. **Same API across model versions** | `taste_profiles`, `recommendations`; model artifact in S3 |
+| **recommender** | Movie embeddings (embed job), taste profile, match %, ranked recommendations and the rate feed. **Same API across model versions** | `movie_vectors`, `taste_profiles`, `recommendations`; model artifact in S3 |
 | **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Bedrock client |
 
 Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`. Because Caddy forwards every path, calls between services and from jobs carry a shared secret (`INTERNAL_SECRET`, `ENRICHER_SECRET`), and a user's own data is only under `/me`, taken from the session cookie.
 
 **Recommender versions (swap without API change):**
-- **v1 content-based:** movie embedding (Titan, from overview + genres + director + cast). Profile = rating-weighted mean of rated movies' vectors. Match % = scaled cosine similarity.
+- **v1 content-based:** one embedding per movie (Titan Text Embeddings V2, 1,024 numbers, from year, genres, director, the first 5 cast members and the overview; the title is left out because Titan matches on its words), made once by the embed job (`docker compose run --rm embed`), which reads movies from catalog's API and skips movies whose text has not changed. Vectors are centered (the catalog mean subtracted). Profile = Σ (stars − 3) × vector / Σ |stars − 3|. Match % = the movie's rank among all movies by cosine similarity to the profile, scaled to 1–99. Recomputed on every rating change, storing the match for every movie.
 - **v2 collaborative:** matrix factorization trained offline on **MovieLens 32M** (has TMDB IDs). A new user is folded in from their ratings → predicted stars → match %.
 
 **AI features:**
-- **Why you'll like it (RAG):** retrieve the user's top-rated movies nearest to the target (pgvector), plus the target's plot/review chunks, into Claude → 2-sentence reason. Cached per (user, movie, profile version).
+- **Why you'll like it (RAG):** retrieve the user's top-rated movies nearest to the target (pgvector, through the recommender's API, which holds the movie vectors), plus the target's plot/review chunks, into Claude → 2-sentence reason. Cached per (user, movie, profile version).
 - **What should I watch? (LangGraph agent):** parse the request into constraints → tools `search_movies`, `get_taste_profile`, `get_recommendations(filters)`, `explain_match` → 3–5 picks. Later: the same tools exposed via **MCP**.
 
 ## 5. Requirements
@@ -106,7 +107,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | # | Non-functional |
 |---|---|
 | NFR1 | Errors use RFC 7807 `application/problem+json` with a stable `type` code |
-| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings` |
+| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings`; no embedding for any rated movie → `503 profile_not_ready` |
 | NFR3 | `GET /recommendations` p95 < 500 ms (precomputed); agent answer < 15 s |
 | NFR4 | OMDB ≤ 1,000 calls per UTC day: runs reserve calls in catalog before making them, 980 a day (20 are kept for a run that crosses midnight). TMDB data stored, refreshed by re-running the seed |
 | NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
@@ -123,20 +124,22 @@ erDiagram
   USER ||--o{ NOT_SEEN : "haven't seen"
   MOVIE ||--o{ RATING : receives
   MOVIE ||--o{ MOVIE_CHUNK : "plot/review text"
+  MOVIE ||--o| MOVIE_VECTOR : "embedding"
   USER ||--|| TASTE_PROFILE : has
   USER ||--o{ RECOMMENDATION : gets
 ```
 | Entity | Key fields |
 |---|---|
 | user | id, google_sub (unique), email, name, created_at |
-| movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster_path, search_text, tmdb_score, tmdb_votes, tmdb_fetched_at, imdb_rating, metacritic, omdb_attempted_at, omdb_fetched_at, embedding vector |
+| movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster_path, search_text, tmdb_score, tmdb_votes, tmdb_fetched_at, imdb_rating, metacritic, omdb_attempted_at, omdb_fetched_at |
+| movie_vector | tmdb_id (PK), popularity_rank, text_hash, embedding vector, centered vector, embedded_at. Owned by the recommender |
 | omdb_usage | day (PK), calls |
 | rating | user_id, tmdb_id, stars (1–5), updated_at — PK (user_id, tmdb_id). Saving one clears the movie from `not_seen` and `watchlist` |
 | watchlist | user_id, tmdb_id, added_at — PK (user_id, tmdb_id) |
 | not_seen | user_id, tmdb_id, answered_at — PK (user_id, tmdb_id). "Haven't seen" answers, so the rate feed does not ask again; refused for a rated movie |
 | movie_chunk | id, tmdb_id, kind (plot/review), text, embedding vector |
-| taste_profile | user_id, vector, top_genres, rating_count, version, updated_at |
-| recommendation | user_id, tmdb_id, match_pct, model_version, computed_at |
+| taste_profile | user_id, ratings (all, as last sent), rating_count, ratings_as_of (when users-ratings read them; an older recompute is ignored), vector, version, updated_at |
+| recommendation | user_id, tmdb_id, match_pct, rank (1 = most similar; the list is sorted by it, since many movies share a match %), model_version, computed_at. One row per movie, rated ones included, so any movie page has a match |
 
 Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieLens 32M (ends October 2023). OMDB scores fill in over ≥ 6 days; runs missed while EC2 is off resume later.
 
@@ -195,4 +198,6 @@ CI (GitHub Actions, every PR): ruff + tests for every service + UI build. CD on 
 | LLM | Claude + Titan on Bedrock | Anthropic API, OpenAI |
 | Auth | Google sign-in + our JWT in an HttpOnly cookie | Own passwords; Cognito (both more work); JWT in `localStorage` (readable by injected scripts) |
 | Profile update | Direct HTTP call | SQS (not needed at this traffic) |
+| Movie embeddings | In the recommender's schema, made by its embed job | In catalog's `movies` (the recommender would fetch 5,000 vectors over HTTP at each recompute) |
+| Match % | Rank in the catalog, 1–99 | Scaled cosine (values bunch up around 50–70 %) |
 | Database | Postgres + pgvector container on EC2, backups in S3 | RDS (not needed); separate vector DB |

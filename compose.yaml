@@ -99,6 +99,35 @@ services:
         SERVICE: recommender
     environment:
       DATABASE_URL: postgresql+psycopg://recommender:${RECOMMENDER_DB_PASSWORD:?}@postgres:5432/moviepilot
+      JWT_SECRET: ${JWT_SECRET:?set your own in .env, see .env.example}
+      INTERNAL_SECRET: ${INTERNAL_SECRET:?set your own in .env, see .env.example}
+
+  # Embeds every catalog movie through Bedrock. The only part that needs AWS credentials.
+  embed:
+    profiles: [jobs]
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: recommender
+    command: python -m recommender.embed
+    depends_on:
+      catalog:
+        condition: service_healthy
+      # Its start runs the recommender's migrations.
+      recommender:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://recommender:${RECOMMENDER_DB_PASSWORD:?}@postgres:5432/moviepilot
+      CATALOG_URL: http://catalog:8000
+      # Either a Bedrock API key, or a profile in ~/.aws that may call Bedrock.
+      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+      AWS_PROFILE: ${AWS_PROFILE:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      HOME: /home/app
+    volumes:
+      # Your AWS profiles, read-only, for when no API key is set.
+      - ${HOME}/.aws:/home/app/.aws:ro
 
   ai:
     <<: *service

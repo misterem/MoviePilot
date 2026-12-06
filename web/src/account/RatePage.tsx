@@ -3,6 +3,7 @@ import { getJson, useApi } from "../api";
 import { MISSING, runtime } from "../movies/format";
 import { Poster } from "../movies/Poster";
 import type { MovieDetail, MoviePageResult, MovieSummary } from "../movies/types";
+import { RECOMMENDER, type ToRateList } from "../recommendations/types";
 import { usePageTitle } from "../usePageTitle";
 import { useAccount } from "./AccountProvider";
 import { Progress } from "./Progress";
@@ -12,43 +13,40 @@ import type { Answers } from "./types";
 
 const PAGE_SIZE = 50;
 
-/**
- * One movie at a time: rate it, say you have not seen it, or save it for later.
- * Until the recommender chooses (feature 4), the movies are the most popular ones not yet answered.
- */
+/** One movie at a time: rate it, say you have not seen it, or save it for later. */
 export function RatePage() {
   usePageTitle("Rate");
-  const { answers } = useAccount();
+  const { user, answers } = useAccount();
   return (
     <>
       <h1 className={answers ? "visually-hidden" : undefined}>Rate movies</h1>
       <SignInPrompt why="Sign in to rate movies and build your list." />
-      {answers && <RateFeed answers={answers} />}
+      {user && answers && <RateFeed userId={user.id} answers={answers} />}
     </>
   );
 }
 
-function RateFeed({ answers }: { answers: Answers }) {
+function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   const answered = new Set([
     ...answers.ratings.map((r) => r.tmdb_id),
     ...answers.notSeen,
     ...answers.watchlist,
   ]);
-  const { movie, failed, finished, retry } = useNextMovie(answered);
+  const { tmdbId, failed, finished, retry } = useNextMovie(userId, answered);
   // After the first answer, the keyboard continues at the next movie's title.
   const [answeredHere, setAnsweredHere] = useState(false);
 
   return (
     <>
-      {movie && (
+      {tmdbId !== undefined && (
         <RateCard
-          key={movie.tmdb_id}
-          movie={movie}
+          key={tmdbId}
+          tmdbId={tmdbId}
           focus={answeredHere}
           onAnswered={() => setAnsweredHere(true)}
         />
       )}
-      {!movie && failed && (
+      {tmdbId === undefined && failed && (
         <>
           <p role="alert">The next movie could not be loaded.</p>
           <button type="button" className="button" onClick={retry}>
@@ -56,7 +54,7 @@ function RateFeed({ answers }: { answers: Answers }) {
           </button>
         </>
       )}
-      {!movie && !failed && (
+      {tmdbId === undefined && !failed && (
         <p role="status">
           {finished ? "You have answered every movie in the catalog." : "Loading…"}
         </p>
@@ -66,8 +64,42 @@ function RateFeed({ answers }: { answers: Answers }) {
   );
 }
 
+/**
+ * The next movie to ask about. The recommender picks it from everything answered so far, so the
+ * list is asked for again after each answer. If the recommender cannot answer, the most popular
+ * movies not answered yet are used instead, so rating still works.
+ */
+function useNextMovie(userId: number, answered: Set<number>) {
+  const count = answered.size;
+  const [picked, setPicked] = useState<{ forCount: number; ids: number[] }>();
+  const [fallback, setFallback] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const popular = usePopularMovie(answered, fallback);
+
+  useEffect(() => {
+    if (fallback) return;
+    const controller = new AbortController();
+    getJson<ToRateList>(`${RECOMMENDER}/${userId}/to-rate?limit=5`, controller.signal).then(
+      (result) => setPicked({ forCount: count, ids: result.items.map((item) => item.tmdb_id) }),
+      () => !controller.signal.aborted && setFallback(true),
+    );
+    return () => controller.abort();
+  }, [userId, count, fallback, attempt]);
+
+  if (fallback) return popular;
+  // A list asked for before the last answer is not used: the next one adapts to it.
+  const current = picked?.forCount === count ? picked : undefined;
+  const tmdbId = current?.ids.find((id) => !answered.has(id));
+  return {
+    tmdbId,
+    failed: false,
+    finished: current !== undefined && tmdbId === undefined,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+
 /** Pages through the most popular movies and returns the first one not answered yet. */
-function useNextMovie(answered: Set<number>) {
+function usePopularMovie(answered: Set<number>, enabled: boolean) {
   const [movies, setMovies] = useState<MovieSummary[]>([]);
   const [pages, setPages] = useState({ loaded: 0, total: Infinity });
   const [failed, setFailed] = useState(false);
@@ -75,7 +107,7 @@ function useNextMovie(answered: Set<number>) {
 
   const movie = movies.find((m) => !answered.has(m.tmdb_id));
   const hasMore = pages.loaded * PAGE_SIZE < pages.total;
-  const needMore = !movie && hasMore && !failed;
+  const needMore = enabled && !movie && hasMore && !failed;
 
   useEffect(() => {
     if (!needMore) return;
@@ -97,7 +129,7 @@ function useNextMovie(answered: Set<number>) {
   }, [needMore, pages.loaded, attempt]);
 
   return {
-    movie,
+    tmdbId: movie?.tmdb_id,
     failed,
     finished: !movie && !hasMore,
     retry: () => {
@@ -108,17 +140,39 @@ function useNextMovie(answered: Set<number>) {
 }
 
 function RateCard({
+  tmdbId,
+  focus,
+  onAnswered,
+}: {
+  tmdbId: number;
+  focus: boolean;
+  onAnswered: () => void;
+}) {
+  const { data: movie, error, retry } = useApi<MovieDetail>(`/api/catalog/movies/${tmdbId}`);
+  if (error) {
+    return (
+      <>
+        <p role="alert">The next movie could not be loaded.</p>
+        <button type="button" className="button" onClick={retry}>
+          Try again
+        </button>
+      </>
+    );
+  }
+  if (!movie) return <p role="status">Loading…</p>;
+  return <RateCardShown movie={movie} focus={focus} onAnswered={onAnswered} />;
+}
+
+function RateCardShown({
   movie,
   focus,
   onAnswered,
 }: {
-  movie: MovieSummary;
+  movie: MovieDetail;
   focus: boolean;
   onAnswered: () => void;
 }) {
   const { rate, answerNotSeen, setWatchlist } = useAccount();
-  // Details add the runtime, director and overview; without them the card still works.
-  const { data: detail } = useApi<MovieDetail>(`/api/catalog/movies/${movie.tmdb_id}`);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -143,8 +197,8 @@ function RateCard({
   const id = movie.tmdb_id;
   const facts = [
     movie.year,
-    detail?.runtime && runtime(detail.runtime),
-    detail?.director && `directed by ${detail.director}`,
+    movie.runtime && runtime(movie.runtime),
+    movie.director && `directed by ${movie.director}`,
   ];
   return (
     <article className="movie rate-card">
@@ -156,7 +210,7 @@ function RateCard({
           </h2>
           <p className="quiet">{facts.filter(Boolean).join(", ") || MISSING}</p>
         </div>
-        {detail?.overview && <p className="movie-overview">{detail.overview}</p>}
+        {movie.overview && <p className="movie-overview">{movie.overview}</p>}
         <div>
           <p className="rate-question">Seen it? Rate it.</p>
           <Stars size="large" busy={busy} onChange={(n) => answer(() => rate(id, n))} />

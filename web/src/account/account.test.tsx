@@ -6,6 +6,8 @@ import type { MovieDetail, MovieSummary } from "../movies/types";
 import type { MyMoviesResult } from "./types";
 
 const UR = "/api/users-ratings";
+const REC = "/api/recommender/recommendations/1";
+const REC_LIST = `GET ${REC}`;
 const DANA = { id: 1, name: "Dana", email: "dana@example.com" };
 
 function movie(tmdb_id: number, title: string): MovieDetail {
@@ -62,6 +64,8 @@ beforeEach(() => {
     },
   };
   for (const m of MOVIES) answers[`GET /api/catalog/movies/${m.tmdb_id}`] = m;
+  // The recommender asks about the movies in catalog order, as a stand-in for its own choice.
+  answers[`GET ${REC}/to-rate`] = { items: MOVIES.map(({ tmdb_id }) => ({ tmdb_id })) };
   for (const kind of ["ratings", "watchlist", "not-seen"]) {
     for (const m of MOVIES) {
       answers[`PUT ${UR}/me/${kind}/${m.tmdb_id}`] = (_url: URL, body: unknown) =>
@@ -297,4 +301,122 @@ test("my movies shows loading while catalog answers", async () => {
   answers["GET /api/catalog/movies"] = () => new Promise(() => {});
   renderAt("/me");
   expect(await screen.findByText("Loading movies…")).toBeTruthy();
+});
+
+function rated(count: number) {
+  mine.ratings = Array.from({ length: count }, (_, i) => ({
+    tmdb_id: 100 + i,
+    stars: 4,
+    updated_at: "",
+  }));
+}
+
+function list(...items: [number, number][]) {
+  return {
+    items: items.map(([tmdb_id, match_pct]) => ({ tmdb_id, match_pct })),
+    rating_count: 10,
+    model_version: "v1-content",
+    computed_at: "2026-12-06T10:00:00Z",
+  };
+}
+
+test("rate asks the recommender, and asks again after each answer", async () => {
+  answers[`GET ${REC}/to-rate`] = { items: [{ tmdb_id: 3 }, { tmdb_id: 1 }] };
+  renderAt("/rate");
+  expect(await screen.findByRole("heading", { name: "Moon" })).toBeTruthy();
+  answers[`GET ${REC}/to-rate`] = { items: [{ tmdb_id: 2 }] };
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  // The new list says Her, not Arrival, which was next in the old one.
+  expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
+  expect(sent("GET", `${REC}/to-rate`)).toHaveLength(2);
+});
+
+test("rate still works with the recommender down: popular movies come instead", async () => {
+  answers[`GET ${REC}/to-rate`] = 503;
+  renderAt("/rate");
+  expect(await screen.findByRole("heading", { name: "Arrival" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "4 of 5 stars" }));
+  expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
+});
+
+test("for you shows the best match large, then the rest with their match", async () => {
+  rated(10);
+  answers[REC_LIST] = list([3, 94], [1, 91], [2, 88]);
+  renderAt("/");
+  const top = await screen.findByRole("article", { name: "Moon" });
+  expect(within(top).getByRole("img", { name: "94% match" })).toBeTruthy();
+  expect(await within(top).findByText("Moon overview.")).toBeTruthy();
+  expect(within(top).getByRole("link", { name: "Open movie" }).getAttribute("href")).toBe(
+    "/movies/3",
+  );
+  const arrival = screen.getByRole("link", { name: /Arrival/ });
+  expect(within(arrival).getByRole("img", { name: "91% match" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Her/ })).toBeTruthy();
+});
+
+test("for you leaves out a movie rated since the list was made", async () => {
+  rated(10);
+  mine.ratings.push({ tmdb_id: 1, stars: 5, updated_at: "" });
+  answers[REC_LIST] = list([1, 94], [2, 91]);
+  renderAt("/");
+  expect(await screen.findByRole("article", { name: "Her" })).toBeTruthy();
+  expect(screen.queryByText("Arrival")).toBeNull();
+});
+
+test("want to watch on the top pick", async () => {
+  rated(10);
+  answers[REC_LIST] = list([3, 94]);
+  renderAt("/");
+  const button = await screen.findByRole("button", { name: "Want to watch" });
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
+  expect(sent("PUT", `${UR}/me/watchlist/3`)).toHaveLength(1);
+});
+
+test("for you with the recommender down offers to try again", async () => {
+  rated(10);
+  answers[REC_LIST] = 502;
+  renderAt("/");
+  expect(await screen.findByText("Your list could not be loaded.")).toBeTruthy();
+  answers[REC_LIST] = list([2, 90]);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("article", { name: "Her" })).toBeTruthy();
+});
+
+test("for you before the embed job has run", async () => {
+  rated(10);
+  answers[REC_LIST] = 503;
+  renderAt("/");
+  expect(await screen.findByText("Recommendations are not ready yet.")).toBeTruthy();
+});
+
+test("for you when the recommender has not heard of the 10th rating yet", async () => {
+  rated(10);
+  answers[REC_LIST] = 409;
+  renderAt("/");
+  expect(await screen.findByText(/Your list is not ready yet/)).toBeTruthy();
+});
+
+test("the movie page shows the match from 10 ratings", async () => {
+  rated(10);
+  answers[`GET ${REC}/movies/1`] = { tmdb_id: 1, match_pct: 87 };
+  renderAt("/movies/1");
+  expect(await screen.findByRole("img", { name: "87% match" })).toBeTruthy();
+  expect(screen.getByText("your match")).toBeTruthy();
+});
+
+test("the movie page asks for more ratings before showing a match", async () => {
+  rated(7);
+  renderAt("/movies/1");
+  expect(await screen.findByRole("link", { name: "Rate 3 more" })).toBeTruthy();
+  expect(sent("GET", `${REC}/movies/1`)).toHaveLength(0);
+});
+
+test("the movie page works without a match when the recommender is down", async () => {
+  rated(10);
+  answers[`GET ${REC}/movies/1`] = 503;
+  renderAt("/movies/1");
+  expect(await screen.findByRole("group", { name: "Your rating" })).toBeTruthy();
+  await vi.waitFor(() => expect(sent("GET", `${REC}/movies/1`)).toHaveLength(1));
+  expect(screen.queryByRole("img", { name: /match/ })).toBeNull();
 });

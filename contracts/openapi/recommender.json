@@ -35,10 +35,285 @@
           }
         }
       }
+    },
+    "/profiles/{user_id}/recompute": {
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Recompute Profile",
+        "description": "Replaces the user's ratings and profile, and stores a new match % for every movie.\nRatings older than the ones already stored are ignored (still 204).",
+        "operationId": "recompute_profile_profiles__user_id__recompute_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllRatings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/recommendations/{user_id}": {
+      "get": {
+        "tags": [
+          "recommendations"
+        ],
+        "summary": "Recommendations",
+        "description": "The \"For you\" list, read from what the last recompute stored.",
+        "operationId": "recommendations_recommendations__user_id__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Fewer than 10 ratings"
+          },
+          "503": {
+            "description": "No embeddings yet, or none for the rated movies"
+          }
+        }
+      }
+    },
+    "/recommendations/{user_id}/movies/{tmdb_id}": {
+      "get": {
+        "tags": [
+          "recommendations"
+        ],
+        "summary": "Movie Match",
+        "description": "The user's match % for one movie, rated or not.",
+        "operationId": "movie_match_recommendations__user_id__movies__tmdb_id__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tmdb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Tmdb Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Match"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Fewer than 10 ratings"
+          },
+          "503": {
+            "description": "No embeddings yet, or none for the rated movies"
+          }
+        }
+      }
+    },
+    "/recommendations/{user_id}/to-rate": {
+      "get": {
+        "tags": [
+          "recommendations"
+        ],
+        "summary": "To Rate",
+        "description": "Movies to ask the user about next, adapted to every answer so far. Works from 0 ratings.\n\nSkips every movie rated, answered \"haven't seen\" or on the watchlist, as users-ratings has\nthem now. Of the most popular of the rest, picks well-known ones unlike those answered.",
+        "operationId": "to_rate_recommendations__user_id__to_rate_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 5,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToRateList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AllRatings": {
+        "properties": {
+          "ratings": {
+            "items": {
+              "$ref": "#/components/schemas/RatingIn"
+            },
+            "type": "array",
+            "maxItems": 20000,
+            "title": "Ratings",
+            "description": "All of the user's ratings"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of",
+            "description": "When users-ratings read them. Older than the last recompute: ignored."
+          }
+        },
+        "type": "object",
+        "required": [
+          "ratings",
+          "as_of"
+        ],
+        "title": "AllRatings"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -52,6 +327,123 @@
           "status"
         ],
         "title": "Health"
+      },
+      "Match": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          },
+          "match_pct": {
+            "type": "integer",
+            "title": "Match Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "match_pct"
+        ],
+        "title": "Match"
+      },
+      "RatingIn": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Tmdb Id"
+          },
+          "stars": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Stars"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "stars"
+        ],
+        "title": "RatingIn"
+      },
+      "RecommendationList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Match"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "rating_count": {
+            "type": "integer",
+            "title": "Rating Count"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "rating_count",
+          "model_version",
+          "computed_at"
+        ],
+        "title": "RecommendationList",
+        "description": "Best match first. Rated movies are left out."
+      },
+      "ToRate": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id"
+        ],
+        "title": "ToRate"
+      },
+      "ToRateList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ToRate"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ToRateList",
+        "description": "Ask about the first one next."
       },
       "FieldError": {
         "properties": {
@@ -120,6 +512,17 @@
         ],
         "title": "Problem",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "APIKeyCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "session"
       }
     }
   }

@@ -88,17 +88,19 @@ def rate(
     saved = RatingOut.model_validate(rating)
     for model in (NotSeen, WatchlistEntry):
         session.execute(delete(model).where(model.user_id == user_id, model.tmdb_id == tmdb_id))
+    snapshot = _all_ratings(session, user_id)
     session.commit()
-    _recompute(request, session, user_id)
+    _recompute(request, session, user_id, snapshot)
     return saved
 
 
 @router.delete("/ratings/{tmdb_id}", status_code=204)
 def remove_rating(tmdb_id: TmdbId, user: UserDep, session: SessionDep, request: Request) -> None:
-    user_id = user.id
+    user_id = _lock(session, user)
     session.execute(delete(Rating).where(Rating.user_id == user_id, Rating.tmdb_id == tmdb_id))
+    snapshot = _all_ratings(session, user_id)
     session.commit()
-    _recompute(request, session, user_id)
+    _recompute(request, session, user_id, snapshot)
 
 
 @router.put("/watchlist/{tmdb_id}", status_code=204)
@@ -146,10 +148,21 @@ def _lock(session: SessionDep, user: User) -> int:
     return user.id
 
 
-def _recompute(request: Request, session: SessionDep, user_id: int) -> None:
-    """Sends all ratings, so a missed call is made up by the next one."""
+def _all_ratings(session: SessionDep, user_id: int) -> dict:
+    """All of the user's ratings and when they were read. Called with the user's row locked, so
+    a later change always reads a later time; the recommender ignores a call older than the
+    last one it took, so calls that arrive out of order cannot bring back an old rating."""
     ratings = session.scalars(select(Rating).where(Rating.user_id == user_id)).all()
-    payload = [{"tmdb_id": r.tmdb_id, "stars": r.stars} for r in ratings]
+    return {
+        "ratings": [{"tmdb_id": r.tmdb_id, "stars": r.stars} for r in ratings],
+        # clock_timestamp(), unlike now(), is the time of this statement, not of the
+        # transaction's start.
+        "as_of": session.scalar(select(func.clock_timestamp())).isoformat(),
+    }
+
+
+def _recompute(request: Request, session: SessionDep, user_id: int, snapshot: dict) -> None:
+    """Sends all ratings, so a missed call is made up by the next one."""
     # Give the connection back before waiting on another service.
     session.close()
-    request.app.state.recommender.recompute(user_id, payload)
+    request.app.state.recommender.recompute(user_id, snapshot)

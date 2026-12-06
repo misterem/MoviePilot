@@ -27,12 +27,11 @@ class RecommenderClient:
             transport=transport,
         )
 
-    def recompute(self, user_id: int, ratings: list[dict[str, int]]) -> bool:
-        """True if the recommender took it. Never raises."""
+    def recompute(self, user_id: int, snapshot: dict) -> bool:
+        """Sends `{"ratings": [...], "as_of": "<ISO time>"}`. True if the recommender took it.
+        Never raises."""
         try:
-            response = self._client.post(
-                f"/profiles/{user_id}/recompute", json={"ratings": ratings}
-            )
+            response = self._client.post(f"/profiles/{user_id}/recompute", json=snapshot)
         except httpx2.HTTPError as error:
             logger.warning("recompute failed for user %s: %s", user_id, type(error).__name__)
             return False

@@ -1,6 +1,4 @@
-from sqlalchemy import MetaData
-
 from moviepilot_common.migrations import run_migrations
+from recommender.models import Base
 
-# Replace with the service's own metadata when it gets its first table.
-run_migrations(MetaData())
+run_migrations(Base.metadata)
