@@ -150,6 +150,9 @@
           },
           "409": {
             "description": "Fewer than 10 ratings"
+          },
+          "503": {
+            "description": "No embeddings yet, or none for the rated movies"
           }
         }
       }
@@ -214,6 +217,9 @@
           },
           "409": {
             "description": "Fewer than 10 ratings"
+          },
+          "503": {
+            "description": "No embeddings yet, or none for the rated movies"
           }
         }
       }

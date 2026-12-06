@@ -59,10 +59,19 @@ def _profile_with_a_list(session: SessionDep, user_id: int) -> TasteProfile:
             f"Rate at least {RATINGS_FOR_A_LIST} movies first",
             f"Rate {more} more {'movie' if more == 1 else 'movies'} to open your list",
         )
+    if profile.vector is None:
+        # None of the rated movies has an embedding yet, e.g. the embed job stopped early.
+        raise ProblemError(503, "profile_not_ready", "Your list is not ready yet")
     return profile
 
 
-@router.get("", responses={409: {"description": "Fewer than 10 ratings"}})
+@router.get(
+    "",
+    responses={
+        409: {"description": "Fewer than 10 ratings"},
+        503: {"description": "No embeddings yet, or none for the rated movies"},
+    },
+)
 def recommendations(
     user_id: OwnUserId,
     session: SessionDep,
@@ -85,7 +94,13 @@ def recommendations(
     )
 
 
-@router.get("/movies/{tmdb_id}", responses={409: {"description": "Fewer than 10 ratings"}})
+@router.get(
+    "/movies/{tmdb_id}",
+    responses={
+        409: {"description": "Fewer than 10 ratings"},
+        503: {"description": "No embeddings yet, or none for the rated movies"},
+    },
+)
 def movie_match(
     user_id: OwnUserId,
     tmdb_id: Annotated[int, Path(ge=1, le=MAX_ID)],

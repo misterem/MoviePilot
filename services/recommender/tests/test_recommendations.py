@@ -210,3 +210,11 @@ def test_an_older_recompute_that_arrives_late_changes_nothing(engine, catalog, r
 def test_recompute_needs_to_know_when_the_ratings_were_read(internal):
     body = {"ratings": [{"tmdb_id": 100, "stars": 5}]}
     assert_problem(internal.post(f"/profiles/{DANA}/recompute", json=body), 422, "validation_error")
+
+
+def test_ratings_without_embeddings_give_no_list_yet(catalog, recompute, as_user):
+    # E.g. an embed run that stopped before reaching the user's movies.
+    recompute(DANA, {5000 + i: 5 for i in range(10)})
+    dana = as_user(DANA)
+    assert_problem(dana.get(f"/recommendations/{DANA}"), 503, "profile_not_ready")
+    assert_problem(dana.get(f"/recommendations/{DANA}/movies/100"), 503, "profile_not_ready")
