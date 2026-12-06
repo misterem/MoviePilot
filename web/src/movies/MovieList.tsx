@@ -1,9 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router";
 import { getJson } from "../api";
-import { outOfTen } from "./format";
-import { Poster } from "./Poster";
-import { Value } from "./Value";
+import { MovieCard } from "./MovieCard";
 import type { MoviePageResult, MovieSummary } from "./types";
 
 const PAGE_SIZE = 24;
@@ -74,16 +71,7 @@ export function MovieList({ search }: { search: string }) {
       <ul className="movie-grid" ref={list}>
         {movies.map((movie) => (
           <li key={movie.tmdb_id}>
-            <Link to={`/movies/${movie.tmdb_id}`} className="movie-card">
-              <Poster title={movie.title} path={movie.poster_path} size="w342" />
-              <span className="movie-card-title">{movie.title}</span>
-              <span className="movie-card-facts">
-                <span>{movie.year}</span>
-                <span>
-                  IMDb <Value text={outOfTen(movie.imdb_rating)} />
-                </span>
-              </span>
-            </Link>
+            <MovieCard movie={movie} />
           </li>
         ))}
       </ul>
