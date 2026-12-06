@@ -102,13 +102,23 @@ def test_movie_text_has_what_the_movie_is_about():
         )
     )
     assert text == (
-        "Arrival (2016). Genres: Drama, Science Fiction. Directed by Denis Villeneuve. "
+        "Released in 2016. Genres: Drama, Science Fiction. Directed by Denis Villeneuve. "
         "Starring: Amy Adams, Jeremy Renner, Forest Whitaker, Michael Stuhlbarg, Mark O. "
         "A linguist is recruited."
     )
 
 
+def test_movie_text_leaves_out_the_title():
+    # Titan matches on what title words mean: Arrival came out near Invasion and The Discovery.
+    assert "Arrival" not in movie_text(movie(1, "Arrival", overview="A linguist is recruited."))
+
+
 def test_movie_text_leaves_out_what_is_missing():
+    text = movie_text(movie(1, "Nameless", genres=[], director=None, cast=[], overview=None))
+    assert text == "Released in 2016."
+
+
+def test_a_movie_with_nothing_else_is_described_by_its_title():
     text = movie_text(
         movie(1, "Nameless", year=None, genres=[], director=None, cast=[], overview=None)
     )

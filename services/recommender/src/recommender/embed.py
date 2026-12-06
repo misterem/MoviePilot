@@ -56,19 +56,24 @@ class Summary:
 
 
 def movie_text(movie: dict) -> str:
-    """What the embedding describes: title, year, genres, director, leads and the plot."""
-    title = f"{movie['title']} ({movie['year']})" if movie.get("year") else movie["title"]
-    parts = [title]
+    """What the embedding describes: year, genres, director, leads and the plot.
+
+    The title is left out: Titan matches on what its words mean, so Arrival came out closest to
+    Invasion and The Discovery. Sequels still match through their plot, director and cast."""
+    parts = []
+    if movie.get("year"):
+        parts.append(f"Released in {movie['year']}")
     if movie.get("genres"):
         parts.append(f"Genres: {', '.join(movie['genres'])}")
     if movie.get("director"):
         parts.append(f"Directed by {movie['director']}")
     if movie.get("cast"):
         parts.append(f"Starring: {', '.join(movie['cast'][:STARRING])}")
-    text = ". ".join(parts) + "."
-    if movie.get("overview"):
-        text += f" {movie['overview'].strip()}"
-    return text
+    overview = (movie.get("overview") or "").strip()
+    if not parts and not overview:  # Bedrock refuses an empty text.
+        parts = [movie["title"]]
+    text = ". ".join(parts) + "." if parts else ""
+    return f"{text} {overview}".strip()
 
 
 def text_hash(text: str) -> str:
@@ -199,6 +204,7 @@ class EmbedSettings(Settings):
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.getLogger("httpx2").setLevel(logging.WARNING)  # One line per catalog request.
     settings = EmbedSettings()
     engine = make_engine(settings.database_url)
     try:

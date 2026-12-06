@@ -9,7 +9,7 @@
 | Choice | Chosen | Alternatives |
 |---|---|---|
 | Embedding model | Titan Text Embeddings V2 (`amazon.titan-embed-text-v2:0`), 1,024 dimensions, normalized | 512 or 256 dimensions (smaller, slightly less accurate); Cohere Embed (also on Bedrock) |
-| Text per movie | `Title (year). Genres: … Directed by … Starring: first 5 cast. Overview` | Overview only (loses director and cast); plus reviews (feature 6 adds chunks) |
+| Text per movie | `Released in year. Genres: … Directed by … Starring: first 5 cast. Overview`, without the title: with it, Titan matched title words (Arrival came out next to Invasion and The Discovery) | With the title (tried first); overview only (loses director and cast); plus reviews (feature 6 adds chunks) |
 | Where vectors live | Recommender's own table `movie_vectors`, with each movie's popularity rank | `catalog.movies.embedding`, as the spec says (the recommender would have to fetch 5,000 vectors over HTTP for every recompute) |
 | Who calls Bedrock | A recommender job, `docker compose run --rm embed`, that reads movies from catalog over HTTP | The ai service (it would then own data only the recommender uses) |
 | Resuming | Stores a hash of each movie's text; a run skips movies whose text has not changed, saving every 50. Bedrock down or throttling: retries, then stops; run it again to continue | Bedrock batch inference (needs an S3 bucket, an AWS resource before feature 5) |
