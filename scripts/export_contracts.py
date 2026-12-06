@@ -30,6 +30,8 @@ if __name__ == "__main__":
     # Settings require these, but exporting never connects to the database.
     os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://unused")
     os.environ.setdefault("ENRICHER_SECRET", "unused")
+    os.environ.setdefault("JWT_SECRET", "unused-but-must-be-at-least-32-bytes")
+    os.environ.setdefault("INTERNAL_SECRET", "unused")
     for service in SERVICES:
         contract_path(service).write_text(render_contract(service))
         print(f"Wrote {contract_path(service)}")

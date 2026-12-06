@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { Link, useParams } from "react-router";
+import { MovieActions } from "../account/MovieActions";
 import { ApiError, useApi } from "../api";
 import { usePageTitle } from "../usePageTitle";
 import { MISSING, outOfTen, runtime } from "./format";
@@ -66,6 +67,7 @@ function Movie({ id }: { id: string }) {
           <Score name="Metacritic" value={movie.metacritic?.toString() ?? MISSING} />
           <Score name="TMDB" value={outOfTen(movie.tmdb_score)} />
         </dl>
+        <MovieActions tmdbId={movie.tmdb_id} />
         <p className="movie-overview">{movie.overview ?? "No description yet."}</p>
         <dl className="credits">
           {movie.director && (

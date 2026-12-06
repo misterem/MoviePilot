@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException
+from starlette.routing import Match
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +78,11 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     def on_http_error(request: Request, exc: HTTPException):
         code = HTTP_CODES.get(exc.status_code, f"http_{exc.status_code}")
-        return problem_response(exc.status_code, code, str(exc.detail), headers=exc.headers)
+        headers = exc.headers
+        allowed = _allowed_methods(request) if exc.status_code == 405 else ""
+        if allowed:  # Otherwise Starlette's own header stays.
+            headers = (headers or {}) | {"Allow": allowed}
+        return problem_response(exc.status_code, code, str(exc.detail), headers=headers)
 
     @app.exception_handler(RequestValidationError)
     def on_invalid_request(request: Request, exc: RequestValidationError):
@@ -97,3 +102,28 @@ def install_error_handlers(app: FastAPI) -> None:
     def on_unexpected_error(request: Request, exc: Exception):
         # Starlette logs the traceback after this response is sent.
         return problem_response(500, "internal_error", "Something went wrong")
+
+
+def _allowed_methods(request: Request) -> str:
+    """Starlette names only the first route that matches the path. A path can have several, e.g.
+    PUT and DELETE in separate functions, so list the methods of all of them.
+
+    Looks inside included routers through FastAPI's `original_router`, which is not public API;
+    routers included with a prefix are not found. Either way the result is empty, and the caller
+    keeps Starlette's header. test_errors.py fails if FastAPI changes this."""
+    return ", ".join(sorted(_methods(request.app.router.routes, request.scope)))
+
+
+def _methods(routes, scope) -> set[str]:
+    methods: set[str] = set()
+    for route in routes:
+        match, child_scope = route.matches(scope)
+        if match is Match.NONE:
+            continue
+        # FastAPI keeps an included router as one route; look inside it.
+        inner = getattr(route, "original_router", route)
+        if hasattr(inner, "routes"):
+            methods |= _methods(inner.routes, scope | child_scope)
+        else:
+            methods.update(getattr(route, "methods", None) or ())
+    return methods

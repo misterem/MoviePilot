@@ -42,6 +42,11 @@ services:
         SERVICE: users-ratings
     environment:
       DATABASE_URL: postgresql+psycopg://users_ratings:${USERS_RATINGS_DB_PASSWORD:?}@postgres:5432/moviepilot
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      JWT_SECRET: ${JWT_SECRET:?set your own in .env, see .env.example}
+      INTERNAL_SECRET: ${INTERNAL_SECRET:?set your own in .env, see .env.example}
+      # Secure unless .env says otherwise, so a deploy that forgets it stays safe.
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
 
   catalog:
     <<: *service

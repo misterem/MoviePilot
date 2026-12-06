@@ -6,7 +6,7 @@ The main flow is built and run locally first, then deployed, then the AI feature
 |---|---|---|---|
 | 1 | Foundation | Local | Done |
 | 2 | Catalog | Local | Done |
-| 3 | Accounts and ratings | Local | Not started |
+| 3 | Accounts and ratings | Local | Done |
 | 4 | Recommender v1 | Local | Not started |
 | 5 | Deployment | AWS | Not started |
 | 6 | "Why you'll like it" | Local + AWS | Not started |
@@ -33,7 +33,7 @@ The main flow is built and run locally first, then deployed, then the AI feature
 **3. Accounts and ratings**
 - Google sign-in works on localhost; tests use a fake verifier.
 - Ratings and watchlist survive a restart. A rating is saved even when the recommender is down.
-- "Haven't seen" answers are stored, so onboarding does not repeat them. *The spec's data model lacks this; update it in this PR.*
+- "Haven't seen" answers are stored, so onboarding does not repeat them.
 
 **4. Recommender v1**
 - Adaptive onboarding, match % and "For you" work end to end in the UI.

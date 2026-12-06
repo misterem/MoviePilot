@@ -323,6 +323,222 @@ main > [role="status"] {
   margin: 0;
 }
 
+/* Account */
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  margin-left: auto;
+}
+
+.account-name {
+  color: var(--quiet);
+  text-decoration: none;
+}
+
+.google-sign-in {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Google's button is a light iframe. If its color scheme differs from the page's dark one, the
+   browser paints a white box behind it. */
+.google-sign-in > span:first-child {
+  color-scheme: light;
+}
+
+.link-button {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--bulb);
+}
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.button[aria-pressed="true"] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--house);
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.sign-in-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.sign-in-prompt p {
+  margin: 0;
+}
+
+/* Stars: only the user's own stars are yellow. */
+/* No gap between stars: crossing a gap would end the hover preview and make the stars blink. */
+.stars {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.star {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--line);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.star:hover {
+  color: var(--text);
+}
+
+.star-on,
+.star-on:hover {
+  color: var(--bulb);
+}
+
+.star[aria-disabled="true"] {
+  cursor: default;
+}
+
+/* Preview: the star under the pointer (or keyboard focus) and the ones before it fill in, so the
+   user sees the rating they are about to give. Off while a rating is being saved. */
+.stars:not(:has([aria-disabled="true"])):has(.star:is(:hover, :focus-visible)) .star {
+  color: var(--bulb);
+}
+
+.stars:not(:has([aria-disabled="true"])):has(.star:is(:hover, :focus-visible))
+  .star:is(:hover, :focus-visible)
+  ~ .star {
+  color: var(--line);
+}
+
+.stars-small .star {
+  width: 3.25rem;
+  height: 3rem;
+  font-size: 2.125rem;
+}
+
+/* The box is drawn inside the button, so the space between boxes still belongs to a star. */
+.stars-large .star {
+  position: relative;
+  width: 4.75rem;
+  height: 4.25rem;
+  font-size: 2.25rem;
+}
+
+.stars-large .star::before {
+  content: "";
+  position: absolute;
+  inset: 0 0.25rem;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.stars-large .star:focus-visible {
+  outline: none;
+}
+
+.stars-large .star:focus-visible::before {
+  outline: 3px solid var(--bulb);
+  outline-offset: 2px;
+}
+
+.stars-shown {
+  color: var(--bulb);
+  letter-spacing: 0.05em;
+}
+
+.stars-shown-off {
+  color: var(--line);
+}
+
+.movie-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.movie-actions p {
+  margin: 0;
+}
+
+.movie-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.rate-card .movie-title {
+  font-size: clamp(3rem, 8vw, 5.5rem);
+}
+
+.rate-question {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+/* Progress towards a list: one ticket stub per rating. */
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem 2.5rem;
+  margin: 3.5rem 0 1.5rem;
+}
+
+.progress > div:first-child {
+  flex: 1 1 22rem;
+}
+
+.tickets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ticket {
+  --stub: #4c3756;
+  width: 52px;
+  height: 32px;
+  background:
+    radial-gradient(circle at 0 50%, transparent 6px, var(--stub) 6.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, transparent 6px, var(--stub) 6.5px) right / 51% 100% no-repeat;
+}
+
+.ticket-on {
+  --stub: var(--bulb);
+}
+
+.my-section {
+  margin-top: 2.5rem;
+}
+
+.my-section .movie-grid {
+  margin-top: 1rem;
+}
+
 /* Phone: the navigation moves to the bottom, within reach of the thumb. */
 @media (max-width: 40rem) {
   .page {

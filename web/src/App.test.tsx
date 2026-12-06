@@ -22,7 +22,7 @@ test("every page has the main navigation", () => {
   renderAt("/");
   const nav = screen.getByRole("navigation");
   const links = within(nav).getAllByRole("link");
-  expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask"]);
+  expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask", "Rate"]);
 });
 
 test("an unknown path shows a not-found page", () => {

@@ -10,13 +10,19 @@ Rate movies you've seen, get a personal match % on every movie, and ask for what
 Needs Docker.
 
 ```bash
-cp .env.example .env   # first time only
+cp .env.example .env   # first time only, then set JWT_SECRET (see below)
 docker compose up --build
 ```
 
 Open http://localhost:8080. The **Status** page shows the four services. API docs: `http://localhost:8080/api/<service>/docs`, where `<service>` is `users-ratings`, `catalog`, `recommender` or `ai`.
 
 `docker compose down` stops it and keeps the data; `docker compose down -v` also deletes the database.
+
+## Sign in with Google
+1. In the [Google Cloud console](https://console.developers.google.com/auth/clients), create a client of type **Web application**. Authorized JavaScript origins: `http://localhost`, `http://localhost:8080` and `http://localhost:5173` (for `npm run dev`). No redirect URI or client secret is needed.
+2. Put its client ID in `.env` as `GOOGLE_CLIENT_ID`, and set `JWT_SECRET` and `INTERNAL_SECRET` to your own random values (`openssl rand -hex 32`).
+
+Without a client ID the site still runs; sign-in is shown as unavailable.
 
 ## Fill the catalog
 1. Put `TMDB_API_KEY` (the v3 key), `OMDB_API_KEY` and `ENRICHER_SECRET` in `.env`.

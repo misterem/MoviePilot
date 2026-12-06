@@ -1,0 +1,300 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { App } from "../App";
+import type { MovieDetail, MovieSummary } from "../movies/types";
+import type { MyMoviesResult } from "./types";
+
+const UR = "/api/users-ratings";
+const DANA = { id: 1, name: "Dana", email: "dana@example.com" };
+
+function movie(tmdb_id: number, title: string): MovieDetail {
+  return {
+    tmdb_id,
+    title,
+    year: 2016,
+    poster_path: null,
+    imdb_rating: 7.9,
+    imdb_id: null,
+    runtime: 116,
+    genres: [],
+    director: "Denis Villeneuve",
+    cast: [],
+    overview: `${title} overview.`,
+    tmdb_score: null,
+    metacritic: null,
+  };
+}
+
+const MOVIES = [movie(1, "Arrival"), movie(2, "Her"), movie(3, "Moon")];
+
+type Answer = unknown | number | ((url: URL, body: unknown) => unknown);
+let requests: { method: string; path: string; body: unknown }[];
+let answers: Record<string, Answer>;
+let mine: MyMoviesResult;
+let session: boolean;
+let googleCallback: ((answer: { credential: string }) => void) | undefined;
+
+function summary({ tmdb_id, title, year, poster_path, imdb_rating }: MovieDetail): MovieSummary {
+  return { tmdb_id, title, year, poster_path, imdb_rating };
+}
+
+beforeEach(() => {
+  requests = [];
+  mine = { ratings: [], watchlist: [], not_seen: [] };
+  session = true;
+  answers = {
+    [`GET ${UR}/me`]: () => (session ? DANA : 401),
+    [`GET ${UR}/me/movies`]: () => mine,
+    [`GET ${UR}/auth/config`]: { google_client_id: "client-id" },
+    [`POST ${UR}/auth/google`]: () => {
+      session = true;
+      return DANA;
+    },
+    [`POST ${UR}/auth/sign-out`]: () => {
+      session = false;
+      return 204;
+    },
+    "GET /api/catalog/movies": (url: URL) => {
+      const ids = url.searchParams.getAll("ids").map(Number);
+      const items = ids.length ? MOVIES.filter((m) => ids.includes(m.tmdb_id)) : MOVIES;
+      return { items: items.map(summary), total: items.length };
+    },
+  };
+  for (const m of MOVIES) answers[`GET /api/catalog/movies/${m.tmdb_id}`] = m;
+  for (const kind of ["ratings", "watchlist", "not-seen"]) {
+    for (const m of MOVIES) {
+      answers[`PUT ${UR}/me/${kind}/${m.tmdb_id}`] = (_url: URL, body: unknown) =>
+        kind === "ratings" ? { tmdb_id: m.tmdb_id, ...(body as object), updated_at: "" } : 204;
+      answers[`DELETE ${UR}/me/${kind}/${m.tmdb_id}`] = 204;
+    }
+  }
+  vi.stubGlobal("scrollTo", () => {});
+  // A number is a status without a body; a missing answer is a 404.
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    const url = new URL(path, "http://localhost");
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(init.body as string) : undefined;
+    requests.push({ method, path: url.pathname, body });
+    let answer = answers[`${method} ${url.pathname}`] ?? 404;
+    if (typeof answer === "function") answer = answer(url, body);
+    if (answer instanceof Promise) return answer; // Never settles: still loading.
+    if (typeof answer === "number") return Promise.resolve(new Response(null, { status: answer }));
+    return Promise.resolve(Response.json(answer));
+  });
+  // Google's script: its button hands over a fake ID token when clicked.
+  googleCallback = undefined;
+  vi.stubGlobal("google", {
+    accounts: {
+      id: {
+        initialize: (options: { callback: typeof googleCallback }) => {
+          googleCallback = options.callback;
+        },
+        renderButton: (parent: HTMLElement) => {
+          const button = document.createElement("button");
+          button.textContent = "Sign in with Google";
+          button.onclick = () => googleCallback?.({ credential: "google-id-token" });
+          parent.replaceChildren(button);
+        },
+        disableAutoSelect: () => {},
+      },
+    },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+function sent(method: string, path: string) {
+  return requests.filter((r) => r.method === method && r.path === path);
+}
+
+function signedOut() {
+  session = false;
+}
+
+test("signing in with Google sends the ID token and shows who is signed in", async () => {
+  signedOut();
+  renderAt("/");
+  fireEvent.click(
+    await screen.findAllByRole("button", { name: "Sign in with Google" }).then((b) => b[0]),
+  );
+  expect(await screen.findByRole("link", { name: /signed in as Dana/ })).toBeTruthy();
+  expect(sent("POST", `${UR}/auth/google`)[0].body).toEqual({ credential: "google-id-token" });
+  expect(await screen.findByText("0 of 10 rated")).toBeTruthy();
+});
+
+test("a failed sign-in says so", async () => {
+  signedOut();
+  answers[`POST ${UR}/auth/google`] = 401;
+  renderAt("/browse");
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
+  expect(await screen.findByText("Sign-in failed. Try again.")).toBeTruthy();
+});
+
+test("without a Google client, sign-in is shown as unavailable", async () => {
+  signedOut();
+  answers[`GET ${UR}/auth/config`] = { google_client_id: null };
+  renderAt("/browse");
+  expect(await screen.findByText("Sign-in is unavailable")).toBeTruthy();
+});
+
+test("signing out", async () => {
+  renderAt("/browse");
+  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeTruthy();
+  expect(sent("POST", `${UR}/auth/sign-out`)).toHaveLength(1);
+});
+
+test("for you shows progress towards a list", async () => {
+  mine.ratings = [1, 2, 3].map((id) => ({ tmdb_id: id, stars: 4, updated_at: "" }));
+  renderAt("/");
+  expect(await screen.findByText("3 of 10 rated")).toBeTruthy();
+  expect(screen.getByText("Rate 7 more to open your list.")).toBeTruthy();
+  expect(screen.getByRole("img", { name: "3 of 10 tickets filled" })).toBeTruthy();
+});
+
+test("when users-ratings is down, for you offers to try again", async () => {
+  answers[`GET ${UR}/me`] = 503;
+  renderAt("/");
+  expect(await screen.findByText("Your account could not be loaded.")).toBeTruthy();
+  answers[`GET ${UR}/me`] = () => DANA;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("0 of 10 rated")).toBeTruthy();
+});
+
+test("rate, change and remove a rating on the movie page", async () => {
+  renderAt("/movies/1");
+  const rating = await screen.findByRole("group", { name: "Your rating" });
+  fireEvent.click(within(rating).getByRole("button", { name: "4 of 5 stars" }));
+  await vi.waitFor(() =>
+    expect(
+      within(rating).getByRole("button", { name: "4 of 5 stars" }).getAttribute("aria-pressed"),
+    ).toBe("true"),
+  );
+  expect(sent("PUT", `${UR}/me/ratings/1`)[0].body).toEqual({ stars: 4 });
+  fireEvent.click(within(rating).getByRole("button", { name: "2 of 5 stars" }));
+  await vi.waitFor(() => expect(sent("PUT", `${UR}/me/ratings/1`)[1].body).toEqual({ stars: 2 }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove rating" }));
+  await vi.waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Remove rating" })).toBeNull(),
+  );
+  expect(sent("DELETE", `${UR}/me/ratings/1`)).toHaveLength(1);
+});
+
+test("add to and remove from the watchlist on the movie page", async () => {
+  renderAt("/movies/1");
+  const button = await screen.findByRole("button", { name: "Want to watch" });
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
+  expect(requests.filter((r) => r.path === `${UR}/me/watchlist/1`).map((r) => r.method)).toEqual([
+    "PUT",
+    "DELETE",
+  ]);
+});
+
+test("a rating that is not saved says so", async () => {
+  answers[`PUT ${UR}/me/ratings/1`] = 503;
+  renderAt("/movies/1");
+  fireEvent.click(await screen.findByRole("button", { name: "5 of 5 stars" }));
+  expect(await screen.findByText("That was not saved. Try again.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "5 of 5 stars" }).getAttribute("aria-pressed")).toBe(
+    "false",
+  );
+});
+
+test("an expired session shows the sign-in button again", async () => {
+  answers[`PUT ${UR}/me/ratings/1`] = 401;
+  renderAt("/movies/1");
+  fireEvent.click(await screen.findByRole("button", { name: "5 of 5 stars" }));
+  expect(await screen.findByText("Sign in to rate it or save it for later.")).toBeTruthy();
+});
+
+test("signed out, the movie page still shows the movie", async () => {
+  signedOut();
+  renderAt("/movies/1");
+  expect(await screen.findByRole("heading", { name: "Arrival" })).toBeTruthy();
+  expect(await screen.findByText("Sign in to rate it or save it for later.")).toBeTruthy();
+});
+
+test("rate skips answered movies and moves on after each answer", async () => {
+  mine.ratings = [{ tmdb_id: 1, stars: 5, updated_at: "" }];
+  renderAt("/rate");
+  expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
+  expect(await screen.findByText("Her overview.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  const moon = await screen.findByRole("heading", { name: "Moon" });
+  expect(document.activeElement).toBe(moon);
+  expect(sent("PUT", `${UR}/me/not-seen/2`)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "3 of 5 stars" }));
+  expect(await screen.findByText("You have answered every movie in the catalog.")).toBeTruthy();
+  expect(screen.getByText("2 of 10 rated")).toBeTruthy();
+});
+
+test("want to watch on the rate page moves on too", async () => {
+  renderAt("/rate");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Want to watch" }).then((button) => button),
+  );
+  expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
+  expect(sent("PUT", `${UR}/me/watchlist/1`)).toHaveLength(1);
+});
+
+test("my movies shows the watchlist and the ratings with their stars", async () => {
+  mine.watchlist = [{ tmdb_id: 3, added_at: "" }];
+  mine.ratings = [{ tmdb_id: 2, stars: 4, updated_at: "" }];
+  renderAt("/me");
+  const watchlist = await screen.findByRole("region", { name: "Want to watch" });
+  expect(await within(watchlist).findByRole("link", { name: /Moon/ })).toBeTruthy();
+  const ratings = screen.getByRole("region", { name: "Your ratings" });
+  const her = await within(ratings).findByRole("link", { name: /Her/ });
+  expect(within(her).getByRole("img", { name: "You gave it 4 of 5 stars" })).toBeTruthy();
+  const ids = requests.find((r) => r.path === "/api/catalog/movies");
+  expect(ids).toBeTruthy();
+});
+
+test("when users-ratings is down, the movie page and header say so", async () => {
+  answers[`GET ${UR}/me`] = 503;
+  renderAt("/movies/1");
+  expect(await screen.findByRole("heading", { name: "Arrival" })).toBeTruthy();
+  expect(await screen.findByText("Your ratings could not be loaded.")).toBeTruthy();
+  expect(screen.getByText("Sign-in is unavailable")).toBeTruthy();
+  answers[`GET ${UR}/me`] = () => DANA;
+  fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]);
+  expect(await screen.findByRole("group", { name: "Your rating" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /signed in as Dana/ })).toBeTruthy();
+});
+
+test("my movies says when catalog is loading, failed, or no longer has a movie", async () => {
+  mine.ratings = [
+    { tmdb_id: 2, stars: 4, updated_at: "" },
+    { tmdb_id: 999, stars: 3, updated_at: "" },
+  ];
+  const catalog = answers["GET /api/catalog/movies"];
+  answers["GET /api/catalog/movies"] = 503;
+  renderAt("/me");
+  expect(await screen.findByText("Your movies could not be loaded.")).toBeTruthy();
+  answers["GET /api/catalog/movies"] = catalog;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("link", { name: /Her/ })).toBeTruthy();
+  expect(screen.getByText("1 movie is no longer in the catalog.")).toBeTruthy();
+});
+
+test("my movies shows loading while catalog answers", async () => {
+  mine.watchlist = [{ tmdb_id: 3, added_at: "" }];
+  answers["GET /api/catalog/movies"] = () => new Promise(() => {});
+  renderAt("/me");
+  expect(await screen.findByText("Loading movies…")).toBeTruthy();
+});

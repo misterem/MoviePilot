@@ -83,6 +83,19 @@ def test_movies_can_be_filtered_by_genre(client, add_movie):
     assert client.get("/genres").json() == ["Comedy", "Crime", "Drama"]
 
 
+def test_movies_can_be_asked_for_by_id(client, add_movie):
+    add_movie(1, "Wanted", tmdb_votes=10)
+    add_movie(2, "Other", tmdb_votes=900)
+    add_movie(3, "Also wanted", tmdb_votes=500)
+    assert titles(client, ids=[1, 3, 999]) == ["Also wanted", "Wanted"]
+
+
+@pytest.mark.parametrize("ids", [["0"], ["abc"], ["2147483648"], [str(n) for n in range(1, 102)]])
+def test_ids_must_be_valid_and_at_most_100(client, ids):
+    response = client.get("/movies", params={"ids": ids})
+    assert response.status_code == 422
+
+
 def test_a_movie_has_all_its_details(client, add_movie):
     add_movie(
         949, "Heat", year=1995, runtime=170, genres=["Crime"], director="Michael Mann",
