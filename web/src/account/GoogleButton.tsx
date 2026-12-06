@@ -43,6 +43,23 @@ function loadGoogle(): Promise<GoogleIdentity> {
   return loading;
 }
 
+let setUpFor: { google: GoogleIdentity; clientId: string } | undefined;
+let onCredential: ((credential: string) => void) | undefined;
+
+/**
+ * Google allows one initialize() per page, but a page can show two buttons (header and page).
+ * The most recently shown button handles the answer.
+ */
+function setUp(google: GoogleIdentity, clientId: string, handle: (credential: string) => void) {
+  onCredential = handle;
+  if (setUpFor?.google === google && setUpFor.clientId === clientId) return;
+  google.accounts.id.initialize({
+    client_id: clientId,
+    callback: ({ credential }) => onCredential?.(credential),
+  });
+  setUpFor = { google, clientId };
+}
+
 /** Google's own "Sign in with Google" button. Its ID token is exchanged for our session. */
 export function GoogleButton() {
   const { signIn } = useAccount();
@@ -57,12 +74,9 @@ export function GoogleButton() {
     loadGoogle().then(
       (google) => {
         if (!active || !box.current) return;
-        google.accounts.id.initialize({
-          client_id: clientId,
-          callback: ({ credential }) => {
-            setProblem(undefined);
-            signIn(credential).catch(() => setProblem("Sign-in failed. Try again."));
-          },
+        setUp(google, clientId, (credential) => {
+          setProblem(undefined);
+          signIn(credential).catch(() => setProblem("Sign-in failed. Try again."));
         });
         google.accounts.id.renderButton(box.current, {
           type: "standard",
