@@ -10,8 +10,9 @@ import httpx2
 
 logger = logging.getLogger(__name__)
 
-# Connect plus read stays within the 2 s the spec allows (NFR7).
-TIMEOUT = httpx2.Timeout(1.5, connect=0.5)
+# httpx limits each phase separately; together they stay within the 2 s the spec allows (NFR7).
+# The read limit applies per chunk, and a recompute answer is one small chunk.
+TIMEOUT = httpx2.Timeout(connect=0.5, write=0.25, pool=0.25, read=1.0)
 
 
 class RecommenderClient:

@@ -7,7 +7,9 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from users_ratings.google import (
+    REFETCH_AFTER,
     GoogleAccount,
+    GoogleKeys,
     GoogleUnavailable,
     GoogleVerifier,
     InvalidGoogleToken,
@@ -85,9 +87,54 @@ def test_keys_that_cannot_be_fetched_mean_google_is_unavailable():
         verifier(find_key).verify(google_token())
 
 
-def test_the_real_key_lookup_has_a_timeout_and_a_cache():
-    lookup = GoogleVerifier.from_google(CLIENT_ID)
-    client = lookup.jwks_client
+def test_the_real_key_lookup_has_a_timeout():
+    client = GoogleVerifier.from_google(CLIENT_ID).jwks_client
     assert client.uri == "https://www.googleapis.com/oauth2/v3/certs"
     assert client.timeout <= 5
-    assert client.jwk_set_cache is not None
+
+
+class FakeKeySource:
+    """Google's key list, counting fetches. `kid` is the id Google currently publishes."""
+
+    def __init__(self):
+        self.fetches = 0
+        self.kid = "key-1"
+
+    def __call__(self):
+        self.fetches += 1
+        return {self.kid: GOOGLE_KEY.public_key()}
+
+
+def test_keys_are_fetched_once_and_reused():
+    source = FakeKeySource()
+    keys = GoogleKeys(source, clock=lambda: 0.0)
+    for _ in range(3):
+        assert verifier(keys.find).verify(google_token()).sub == "1234567890"
+    assert source.fetches == 1
+
+
+def test_unknown_key_ids_refetch_at_most_once_a_minute():
+    """Tokens with made-up key ids must not make us call Google for each one."""
+    source = FakeKeySource()
+    now = {"t": 0.0}
+    keys = GoogleKeys(source, clock=lambda: now["t"])
+    forged = jwt.encode({"sub": "x"}, OTHER_KEY, algorithm="RS256", headers={"kid": "made-up"})
+    for _ in range(5):
+        with pytest.raises(jwt.PyJWKClientError):
+            keys.find(forged)
+    assert source.fetches == 1
+    now["t"] += REFETCH_AFTER + 1
+    with pytest.raises(jwt.PyJWKClientError):
+        keys.find(forged)
+    assert source.fetches == 2
+
+
+def test_a_new_google_key_is_picked_up():
+    source = FakeKeySource()
+    now = {"t": 0.0}
+    keys = GoogleKeys(source, clock=lambda: now["t"])
+    keys.find(google_token())
+    source.kid = "key-2"  # Google rotated its keys.
+    now["t"] += REFETCH_AFTER + 1
+    rotated = jwt.encode({"sub": "x"}, GOOGLE_KEY, algorithm="RS256", headers={"kid": "key-2"})
+    assert keys.find(rotated) is not None

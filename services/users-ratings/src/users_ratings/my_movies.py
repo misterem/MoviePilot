@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from moviepilot_common import ProblemError
 
 from .auth import MAX_ID, SessionDep, UserDep
-from .models import NotSeen, Rating, WatchlistEntry
+from .models import NotSeen, Rating, User, WatchlistEntry
 
 router = APIRouter(prefix="/me", tags=["my movies"])
 TmdbId = Annotated[int, Path(ge=1, le=MAX_ID)]
@@ -77,7 +77,7 @@ def rate(
 ) -> RatingOut:
     """Saves the rating, then asks the recommender to recompute. The rating stays saved even
     if the recommender is down. Rating a movie also clears "haven't seen" and the watchlist."""
-    user_id = user.id
+    user_id = _lock(session, user)
     upsert = insert(Rating).values(user_id=user_id, tmdb_id=tmdb_id, stars=body.stars)
     rating = session.scalars(
         upsert.on_conflict_do_update(
@@ -123,6 +123,7 @@ def remove_from_watchlist(tmdb_id: TmdbId, user: UserDep, session: SessionDep) -
 @router.put("/not-seen/{tmdb_id}", status_code=204)
 def answer_not_seen(tmdb_id: TmdbId, user: UserDep, session: SessionDep) -> None:
     """Refused for a rated movie, so a stray click cannot delete a rating."""
+    _lock(session, user)
     rated = exists().where(Rating.user_id == user.id, Rating.tmdb_id == tmdb_id)
     if session.scalar(select(rated)):
         raise ProblemError(409, "already_rated", "You rated this movie, so you have seen it")
@@ -136,6 +137,13 @@ def answer_not_seen(tmdb_id: TmdbId, user: UserDep, session: SessionDep) -> None
 def remove_not_seen(tmdb_id: TmdbId, user: UserDep, session: SessionDep) -> None:
     session.execute(delete(NotSeen).where(NotSeen.user_id == user.id, NotSeen.tmdb_id == tmdb_id))
     session.commit()
+
+
+def _lock(session: SessionDep, user: User) -> int:
+    """Locks the user's row until commit, so a rating and a "haven't seen" for the same movie
+    cannot both be saved by requests that arrive at the same moment."""
+    session.execute(select(User.id).where(User.id == user.id).with_for_update())
+    return user.id
 
 
 def _recompute(request: Request, session: SessionDep, user_id: int) -> None:

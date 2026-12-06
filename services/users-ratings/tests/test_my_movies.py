@@ -179,5 +179,7 @@ def test_a_rating_is_saved_when_the_recommender_fails(dana, recommender, answer,
 
 
 def test_the_recompute_call_gives_up_within_2_seconds(app):
+    """Each phase has its own limit; together they stay within 2 s. (The read limit applies per
+    chunk, but a recompute answer is a single small chunk.)"""
     timeout = app.state.recommender.timeout
-    assert timeout.connect + timeout.read <= 2
+    assert timeout.connect + timeout.write + timeout.pool + timeout.read <= 2
