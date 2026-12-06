@@ -38,7 +38,7 @@
 - **Rate:** the movies come from to-rate instead of the popular list.
 
 ## Local setup for Bedrock (only the embed job needs it)
-- An AWS profile in `~/.aws` that may call `bedrock:InvokeModel` on Titan Text Embeddings V2, in the region set in `.env` (`AWS_REGION`, `AWS_PROFILE`). Compose mounts `~/.aws` read-only into the embed job only; no keys go in `.env`.
+- A Bedrock API key that may call Titan Text Embeddings V2 (`AWS_BEARER_TOKEN_BEDROCK` in `.env`), or else an AWS profile in `~/.aws` that may (`AWS_PROFILE`), plus `AWS_REGION`. Only the embed job gets them; `~/.aws` is mounted read-only. The course's `students` group allows Claude and Nova but no embedding model, so the API key is the route used here.
 - Cost: ~5,000 movies × ~200 tokens ≈ 1 M tokens ≈ $0.02. Time: a few minutes with 4 calls in parallel.
 
 ## Steps

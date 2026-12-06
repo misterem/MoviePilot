@@ -236,3 +236,41 @@ def test_a_missing_aws_profile_stops_the_job(monkeypatch, tmp_path):
     monkeypatch.setenv("AWS_PROFILE", "does-not-exist")
     with pytest.raises(EmbeddingUnavailable, match="does-not-exist"):
         BedrockEmbedder()
+
+
+class Sent(Exception):
+    """Stops a request before it leaves, keeping its Authorization header."""
+
+
+def authorization_sent(monkeypatch, **env) -> str:
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    embedder = BedrockEmbedder()
+
+    def capture(request, **_):
+        raise Sent(request.headers["Authorization"].decode())
+
+    embedder._client.meta.events.register("before-send", capture)
+    with pytest.raises(Sent) as sent:
+        embedder.embed("Arrival.")
+    return str(sent.value)
+
+
+def test_a_bedrock_api_key_is_sent_as_a_bearer_token(monkeypatch):
+    header = authorization_sent(monkeypatch, AWS_BEARER_TOKEN_BEDROCK="test-api-key")
+    assert header == "Bearer test-api-key"
+
+
+def test_without_an_api_key_the_aws_profile_signs_the_request(monkeypatch):
+    # Compose passes the variable empty when .env has no key.
+    header = authorization_sent(monkeypatch, AWS_BEARER_TOKEN_BEDROCK="")
+    assert header.startswith("AWS4-HMAC-SHA256")
+
+
+def test_an_empty_aws_profile_means_the_default_one(monkeypatch):
+    header = authorization_sent(monkeypatch, AWS_PROFILE="", AWS_BEARER_TOKEN_BEDROCK="k")
+    assert header == "Bearer k"

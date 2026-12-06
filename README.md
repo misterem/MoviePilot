@@ -37,16 +37,17 @@ docker compose run --rm omdb-enricher   # scores from OMDB, up to 980 a day; run
 ## Turn on recommendations
 The match % and "For you" need one embedding per movie, made once through Amazon Bedrock (Titan Text Embeddings V2, about $0.02 for 5,000 movies). Only this job uses AWS.
 
-1. In the AWS console, open Amazon Bedrock in your region and check that **Titan Text Embeddings V2** is available (on older accounts, request it under **Model access**).
-2. Create a profile in `~/.aws` that may call `bedrock:InvokeModel` on `arn:aws:bedrock:<region>::foundation-model/amazon.titan-embed-text-v2:0`, for example with `aws configure --profile moviepilot` or `aws configure sso`. Keys stay in `~/.aws`, never in `.env`.
-3. Put `AWS_PROFILE` and `AWS_REGION` in `.env`.
-4. With the stack running and the catalog filled:
+1. Get access to **Titan Text Embeddings V2** (`amazon.titan-embed-text-v2:0`) in one of two ways:
+   - a **Bedrock API key** that may call it: put it in `.env` as `AWS_BEARER_TOKEN_BEDROCK`;
+   - or a **profile** in `~/.aws` that may call `bedrock:InvokeModel` on `arn:aws:bedrock:<region>::foundation-model/amazon.titan-embed-text-v2:0`: put its name in `.env` as `AWS_PROFILE`.
+2. Put the region in `.env` as `AWS_REGION`.
+3. With the stack running and the catalog filled:
 
 ```bash
 docker compose run --rm embed   # run again after a new seed, or to continue after a stop
 ```
 
-It skips movies whose text has not changed, so a run that stops (Bedrock throttled, credentials expired, Ctrl+C) continues where it stopped. Compose mounts `~/.aws` read-only into this job only.
+It skips movies whose text has not changed, so a run that stops (Bedrock throttled, credentials expired, Ctrl+C) continues where it stopped. Only this job gets the key, and `~/.aws` read-only.
 
 ## Develop
 Needs [uv](https://docs.astral.sh/uv/) and Node 26. Docker must be running for the Python tests.

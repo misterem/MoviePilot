@@ -120,11 +120,13 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://recommender:${RECOMMENDER_DB_PASSWORD:?}@postgres:5432/moviepilot
       CATALOG_URL: http://catalog:8000
-      AWS_PROFILE: ${AWS_PROFILE:-default}
+      # Either a Bedrock API key, or a profile in ~/.aws that may call Bedrock.
+      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+      AWS_PROFILE: ${AWS_PROFILE:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       HOME: /home/app
     volumes:
-      # Your AWS profiles, read-only. No AWS keys go in .env.
+      # Your AWS profiles, read-only, for when no API key is set.
       - ${HOME}/.aws:/home/app/.aws:ro
 
   ai:

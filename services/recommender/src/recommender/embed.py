@@ -9,6 +9,7 @@ At the end it centers all vectors and rebuilds every user's profile.
 import hashlib
 import json
 import logging
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -107,10 +108,15 @@ class CatalogClient:
 
 
 class BedrockEmbedder:
-    """Titan Text Embeddings V2 through Bedrock. Credentials and region come from the usual AWS
-    settings (AWS_PROFILE, AWS_REGION and ~/.aws)."""
+    """Titan Text Embeddings V2 through Bedrock, in AWS_REGION. Signs in with a Bedrock API key
+    (AWS_BEARER_TOKEN_BEDROCK) if one is set, otherwise with the AWS_PROFILE in ~/.aws."""
 
     def __init__(self, client=None):
+        # Compose passes these empty when .env leaves them out. botocore would take an empty key
+        # as a key, and an empty profile name as a profile, so unset them.
+        for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE"):
+            if os.environ.get(name) == "":
+                del os.environ[name]
         # Adaptive retries slow down when Bedrock throttles, then give up.
         config = Config(
             retries={"mode": "adaptive", "total_max_attempts": 6},
