@@ -15,6 +15,13 @@ export function AccountMenu() {
       </div>
     );
   }
+  if (status === "unavailable") {
+    return (
+      <div className="account">
+        <span className="quiet">Sign-in is unavailable</span>
+      </div>
+    );
+  }
   if (status !== "signed-in" || !user) return null;
   return (
     <div className="account">

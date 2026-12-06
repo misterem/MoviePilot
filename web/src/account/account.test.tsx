@@ -78,6 +78,7 @@ beforeEach(() => {
     requests.push({ method, path: url.pathname, body });
     let answer = answers[`${method} ${url.pathname}`] ?? 404;
     if (typeof answer === "function") answer = answer(url, body);
+    if (answer instanceof Promise) return answer; // Never settles: still loading.
     if (typeof answer === "number") return Promise.resolve(new Response(null, { status: answer }));
     return Promise.resolve(Response.json(answer));
   });
@@ -262,4 +263,38 @@ test("my movies shows the watchlist and the ratings with their stars", async () 
   expect(within(her).getByRole("img", { name: "You gave it 4 of 5 stars" })).toBeTruthy();
   const ids = requests.find((r) => r.path === "/api/catalog/movies");
   expect(ids).toBeTruthy();
+});
+
+test("when users-ratings is down, the movie page and header say so", async () => {
+  answers[`GET ${UR}/me`] = 503;
+  renderAt("/movies/1");
+  expect(await screen.findByRole("heading", { name: "Arrival" })).toBeTruthy();
+  expect(await screen.findByText("Your ratings could not be loaded.")).toBeTruthy();
+  expect(screen.getByText("Sign-in is unavailable")).toBeTruthy();
+  answers[`GET ${UR}/me`] = () => DANA;
+  fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]);
+  expect(await screen.findByRole("group", { name: "Your rating" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /signed in as Dana/ })).toBeTruthy();
+});
+
+test("my movies says when catalog is loading, failed, or no longer has a movie", async () => {
+  mine.ratings = [
+    { tmdb_id: 2, stars: 4, updated_at: "" },
+    { tmdb_id: 999, stars: 3, updated_at: "" },
+  ];
+  const catalog = answers["GET /api/catalog/movies"];
+  answers["GET /api/catalog/movies"] = 503;
+  renderAt("/me");
+  expect(await screen.findByText("Your movies could not be loaded.")).toBeTruthy();
+  answers["GET /api/catalog/movies"] = catalog;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("link", { name: /Her/ })).toBeTruthy();
+  expect(screen.getByText("1 movie is no longer in the catalog.")).toBeTruthy();
+});
+
+test("my movies shows loading while catalog answers", async () => {
+  mine.watchlist = [{ tmdb_id: 3, added_at: "" }];
+  answers["GET /api/catalog/movies"] = () => new Promise(() => {});
+  renderAt("/me");
+  expect(await screen.findByText("Loading movies…")).toBeTruthy();
 });

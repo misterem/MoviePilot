@@ -24,7 +24,22 @@ export function MyMoviesPage() {
       <SignInPrompt why="Sign in to see your watchlist and your ratings." />
       {answers && (
         <>
-          {movies.failed && <p role="alert">Some movies could not be loaded.</p>}
+          {movies.failed && (
+            <div className="list-end">
+              <p role="alert">Your movies could not be loaded.</p>
+              <button type="button" className="button" onClick={movies.retry}>
+                Try again
+              </button>
+            </div>
+          )}
+          {movies.loading && <p role="status">Loading movies…</p>}
+          {movies.absent > 0 && (
+            <p className="quiet">
+              {movies.absent === 1
+                ? "1 movie is no longer in the catalog."
+                : `${movies.absent} movies are no longer in the catalog.`}
+            </p>
+          )}
           <section className="my-section" aria-labelledby="my-watchlist">
             <h2 id="my-watchlist">Want to watch</h2>
             {answers.watchlist.length === 0 ? (
@@ -78,35 +93,48 @@ function Grid({
 }
 
 /** Loads the movies with these ids from catalog. Already loaded ones are not asked for again. */
-function useMovies(ids: number[]) {
+function useMovies(allIds: number[]) {
+  const ids = [...new Set(allIds)]; // A rated movie can be on the watchlist too.
   const [byId, setById] = useState(new Map<number, MovieSummary>());
+  // Asked for, but catalog does not have them.
+  const [absent, setAbsent] = useState(new Set<number>());
   const [failed, setFailed] = useState(false);
-  const missing = ids.filter((id) => !byId.has(id)).sort((a, b) => a - b);
+  const [attempt, setAttempt] = useState(0);
+  const missing = ids.filter((id) => !byId.has(id) && !absent.has(id)).sort((a, b) => a - b);
   const key = missing.join(",");
 
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
-    const wanted = key.split(",");
+    const wanted = key.split(",").map(Number);
     const requests = [];
     for (let start = 0; start < wanted.length; start += IDS_PER_REQUEST) {
       const params = new URLSearchParams({ page_size: String(IDS_PER_REQUEST) });
-      for (const id of wanted.slice(start, start + IDS_PER_REQUEST)) params.append("ids", id);
+      for (const id of wanted.slice(start, start + IDS_PER_REQUEST))
+        params.append("ids", String(id));
       requests.push(getJson<MoviePageResult>(`/api/catalog/movies?${params}`, controller.signal));
     }
     Promise.all(requests).then(
       (pages) => {
-        setById((known) => {
-          const next = new Map(known);
-          for (const movie of pages.flatMap((page) => page.items)) next.set(movie.tmdb_id, movie);
-          return next;
-        });
+        const found = pages.flatMap((page) => page.items);
+        const foundIds = new Set(found.map((movie) => movie.tmdb_id));
+        setById((known) => new Map([...known, ...found.map((m) => [m.tmdb_id, m] as const)]));
+        setAbsent((known) => new Set([...known, ...wanted.filter((id) => !foundIds.has(id))]));
         setFailed(false);
       },
       () => !controller.signal.aborted && setFailed(true),
     );
     return () => controller.abort();
-  }, [key]);
+  }, [key, attempt]);
 
-  return { byId, failed };
+  return {
+    byId,
+    failed,
+    loading: missing.length > 0 && !failed,
+    absent: ids.filter((id) => absent.has(id)).length,
+    retry: () => {
+      setFailed(false);
+      setAttempt((n) => n + 1);
+    },
+  };
 }

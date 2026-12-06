@@ -11,7 +11,7 @@ export function MovieActions({ tmdbId }: { tmdbId: number }) {
   if (status === "signed-out") {
     return <p className="quiet">Sign in to rate it or save it for later.</p>;
   }
-  if (answersFailed) {
+  if (status === "unavailable" || answersFailed) {
     return (
       <p role="alert">
         Your ratings could not be loaded.{" "}
@@ -21,7 +21,13 @@ export function MovieActions({ tmdbId }: { tmdbId: number }) {
       </p>
     );
   }
-  if (!answers) return null;
+  if (!answers) {
+    return (
+      <p role="status" className="quiet">
+        Loading your rating…
+      </p>
+    );
+  }
 
   const stars = answers.ratings.find((r) => r.tmdb_id === tmdbId)?.stars;
   const onWatchlist = answers.watchlist.includes(tmdbId);
