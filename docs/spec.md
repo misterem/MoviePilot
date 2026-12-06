@@ -13,7 +13,7 @@
 - Movie data from TMDB + IMDb/Metacritic from OMDB
 
 ## 3. User flow
-1. **Sign in with Google:** users-ratings verifies Google's ID token, creates the user on first login, and issues our own JWT.
+1. **Sign in with Google:** users-ratings verifies Google's ID token, creates the user on first login, and issues our own JWT in an HttpOnly cookie (7 days; sign-out deletes it). Every service gets the cookie on the one origin and can check the JWT with the shared `JWT_SECRET`.
 2. **Onboarding (adaptive):** start with a few well-known movies. After each rating, the next movies to rate come from the recommender, chosen using what you've rated so far (likely seen, and informative about your taste), not at random. Options per movie: 1–5 ★, "haven't seen", "want to watch". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
 3. **For you:** ranked list with match %, IMDb/Metacritic scores; expand → *Why you'll like it*.
 4. **Movie page:** details + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
@@ -30,12 +30,12 @@ sequenceDiagram
   Note over U,AI: 1. Sign in and onboarding (adaptive)
   U->>W: sign in with Google
   W->>R: POST /auth/google (ID token)
-  R-->>W: our JWT
+  R-->>W: our JWT (HttpOnly cookie)
   loop until 10 ratings (also the "rate more" feed later)
     W->>Rec: GET /recommendations/{user}/to-rate
     Rec-->>W: next movies to rate
-    U->>W: rate, skip, or want to watch
-    W->>R: POST /ratings
+    U->>W: rate, haven't seen, or want to watch
+    W->>R: PUT /me/ratings/{movie} (or /me/not-seen, /me/watchlist)
     R->>R: save rating
     R->>Rec: POST /profiles/{user}/recompute (all ratings)
     R-->>W: saved, even if recompute fails
@@ -77,12 +77,12 @@ flowchart LR
 ```
 | Service | Responsibility | Owns |
 |---|---|---|
-| **users-ratings** | Google sign-in, our JWT, ratings, watchlist; asks the recommender to recompute after each rating | `users`, `ratings`, `watchlist` |
+| **users-ratings** | Google sign-in, our JWT, ratings, watchlist, "haven't seen" answers; asks the recommender to recompute after each rating | `users`, `ratings`, `watchlist`, `not_seen` |
 | **catalog** | Movie search/details from its own tables; a seed command fetches and refreshes TMDB data; hands out OMDB calls within the daily limit and stores the scores | `movies`, `omdb_usage`, `movie_chunks`; TMDB client |
 | **recommender** | Taste profile + match % + ranked recommendations. **Same API across model versions** | `taste_profiles`, `recommendations`; model artifact in S3 |
 | **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Bedrock client |
 
-Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`.
+Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`. Because Caddy forwards every path, calls between services and from jobs carry a shared secret (`INTERNAL_SECRET`, `ENRICHER_SECRET`), and a user's own data is only under `/me`, taken from the session cookie.
 
 **Recommender versions (swap without API change):**
 - **v1 content-based:** movie embedding (Titan, from overview + genres + director + cast). Profile = rating-weighted mean of rated movies' vectors. Match % = scaled cosine similarity.
@@ -120,6 +120,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 erDiagram
   USER ||--o{ RATING : gives
   USER ||--o{ WATCHLIST : saves
+  USER ||--o{ NOT_SEEN : "haven't seen"
   MOVIE ||--o{ RATING : receives
   MOVIE ||--o{ MOVIE_CHUNK : "plot/review text"
   USER ||--|| TASTE_PROFILE : has
@@ -130,8 +131,9 @@ erDiagram
 | user | id, google_sub (unique), email, name, created_at |
 | movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster_path, search_text, tmdb_score, tmdb_votes, tmdb_fetched_at, imdb_rating, metacritic, omdb_attempted_at, omdb_fetched_at, embedding vector |
 | omdb_usage | day (PK), calls |
-| rating | user_id, tmdb_id, stars (1–5), updated_at — PK (user_id, tmdb_id) |
-| watchlist | user_id, tmdb_id, added_at |
+| rating | user_id, tmdb_id, stars (1–5), updated_at — PK (user_id, tmdb_id). Saving one clears the movie from `not_seen` and `watchlist` |
+| watchlist | user_id, tmdb_id, added_at — PK (user_id, tmdb_id) |
+| not_seen | user_id, tmdb_id, answered_at — PK (user_id, tmdb_id). "Haven't seen" answers, so the rate feed does not ask again; refused for a rated movie |
 | movie_chunk | id, tmdb_id, kind (plot/review), text, embedding vector |
 | taste_profile | user_id, vector, top_genres, rating_count, version, updated_at |
 | recommendation | user_id, tmdb_id, match_pct, model_version, computed_at |
@@ -191,6 +193,6 @@ CI (GitHub Actions, every PR): ruff + tests for every service + UI build. CD on 
 | Recommender | v1 content-based → v2 MovieLens MF, same API | CF on our own users only (cold start: too few users) |
 | AI | Agent + RAG explanations | Generic chat (side feature, not a user need) |
 | LLM | Claude + Titan on Bedrock | Anthropic API, OpenAI |
-| Auth | Google sign-in + our JWT | Own passwords; Cognito (both more work) |
+| Auth | Google sign-in + our JWT in an HttpOnly cookie | Own passwords; Cognito (both more work); JWT in `localStorage` (readable by injected scripts) |
 | Profile update | Direct HTTP call | SQS (not needed at this traffic) |
 | Database | Postgres + pgvector container on EC2, backups in S3 | RDS (not needed); separate vector DB |
