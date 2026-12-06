@@ -107,7 +107,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | # | Non-functional |
 |---|---|
 | NFR1 | Errors use RFC 7807 `application/problem+json` with a stable `type` code |
-| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings` |
+| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings`; no embedding for any rated movie → `503 profile_not_ready` |
 | NFR3 | `GET /recommendations` p95 < 500 ms (precomputed); agent answer < 15 s |
 | NFR4 | OMDB ≤ 1,000 calls per UTC day: runs reserve calls in catalog before making them, 980 a day (20 are kept for a run that crosses midnight). TMDB data stored, refreshed by re-running the seed |
 | NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
@@ -138,8 +138,8 @@ erDiagram
 | watchlist | user_id, tmdb_id, added_at — PK (user_id, tmdb_id) |
 | not_seen | user_id, tmdb_id, answered_at — PK (user_id, tmdb_id). "Haven't seen" answers, so the rate feed does not ask again; refused for a rated movie |
 | movie_chunk | id, tmdb_id, kind (plot/review), text, embedding vector |
-| taste_profile | user_id, ratings (all, as last sent), rating_count, vector, version, updated_at |
-| recommendation | user_id, tmdb_id, match_pct, model_version, computed_at. One row per movie, rated ones included, so any movie page has a match |
+| taste_profile | user_id, ratings (all, as last sent), rating_count, ratings_as_of (when users-ratings read them; an older recompute is ignored), vector, version, updated_at |
+| recommendation | user_id, tmdb_id, match_pct, rank (1 = most similar; the list is sorted by it, since many movies share a match %), model_version, computed_at. One row per movie, rated ones included, so any movie page has a match |
 
 Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieLens 32M (ends October 2023). OMDB scores fill in over ≥ 6 days; runs missed while EC2 is off resume later.
 
