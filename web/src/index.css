@@ -421,6 +421,18 @@ h2 {
   cursor: default;
 }
 
+/* Preview: the star under the pointer (or keyboard focus) and the ones before it fill in, so the
+   user sees the rating they are about to give. Off while a rating is being saved. */
+.stars:not(:has([aria-disabled="true"])):has(.star:is(:hover, :focus-visible)) .star {
+  color: var(--bulb);
+}
+
+.stars:not(:has([aria-disabled="true"])):has(.star:is(:hover, :focus-visible))
+  .star:is(:hover, :focus-visible)
+  ~ .star {
+  color: var(--line);
+}
+
 .stars-small .star {
   width: 3rem;
   height: 3rem;
