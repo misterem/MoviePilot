@@ -393,10 +393,10 @@ h2 {
 }
 
 /* Stars: only the user's own stars are yellow. */
+/* No gap between stars: crossing a gap would end the hover preview and make the stars blink. */
 .stars {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
 }
 
 .star {
@@ -434,21 +434,34 @@ h2 {
 }
 
 .stars-small .star {
-  width: 3rem;
+  width: 3.25rem;
   height: 3rem;
   font-size: 2.125rem;
 }
 
-.stars-large {
-  gap: 0.5rem;
+/* The box is drawn inside the button, so the space between boxes still belongs to a star. */
+.stars-large .star {
+  position: relative;
+  width: 4.75rem;
+  height: 4.25rem;
+  font-size: 2.25rem;
 }
 
-.stars-large .star {
-  width: 4.25rem;
-  height: 4.25rem;
+.stars-large .star::before {
+  content: "";
+  position: absolute;
+  inset: 0 0.25rem;
   border: 2px solid var(--line);
   border-radius: var(--radius);
-  font-size: 2.25rem;
+}
+
+.stars-large .star:focus-visible {
+  outline: none;
+}
+
+.stars-large .star:focus-visible::before {
+  outline: 3px solid var(--bulb);
+  outline-offset: 2px;
 }
 
 .stars-shown {
