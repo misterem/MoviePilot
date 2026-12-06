@@ -23,6 +23,14 @@ def client():
     def item(item_id: int):
         return {"id": item_id}
 
+    @router.put("/things/{thing_id}")
+    def put_thing(thing_id: int):
+        return {}
+
+    @router.delete("/things/{thing_id}")
+    def delete_thing(thing_id: int):
+        return {}
+
     app = create_base_app("test", make_engine(DEAD_DATABASE), routers=[router])
     return TestClient(app, raise_server_exceptions=False)
 
@@ -51,6 +59,12 @@ def test_wrong_method_is_a_problem_and_keeps_the_allow_header(client):
     response = client.delete("/conflict")
     assert_problem(response, 405, "method_not_allowed")
     assert response.headers["allow"] == "GET"
+
+
+def test_allow_lists_the_methods_of_every_route_on_the_path(client):
+    response = client.post("/things/1")
+    assert_problem(response, 405, "method_not_allowed")
+    assert response.headers["allow"] == "DELETE, PUT"
 
 
 def test_invalid_input_names_the_field_without_echoing_the_value(client):
