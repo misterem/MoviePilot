@@ -1,0 +1,87 @@
+"""The math of v1, without a database: profile, match % and which movies to ask about."""
+
+import numpy as np
+import pytest
+
+from recommender.taste import center, match_percentages, pick_to_rate, taste_vector
+
+
+def unit(*values: float) -> np.ndarray:
+    vector = np.array(values, dtype=np.float32)
+    return vector / np.linalg.norm(vector)
+
+
+def test_five_stars_pull_the_profile_towards_a_movie_and_one_star_pushes_it_away():
+    liked, disliked = unit(1, 0), unit(0, 1)
+    profile = taste_vector([(liked, 5), (disliked, 1)])
+    assert profile @ liked > 0
+    assert profile @ disliked < 0
+
+
+def test_stronger_ratings_weigh_more():
+    a, b = unit(1, 0), unit(0, 1)
+    profile = taste_vector([(a, 5), (b, 4)])
+    assert profile @ a > profile @ b
+
+
+def test_three_stars_are_neutral_next_to_other_ratings():
+    a, b = unit(1, 0), unit(0, 1)
+    assert np.allclose(taste_vector([(a, 5), (b, 3)]), a)
+
+
+def test_only_three_star_ratings_give_their_plain_mean():
+    a, b = unit(1, 0), unit(0, 1)
+    assert np.allclose(taste_vector([(a, 3), (b, 3)]), unit(1, 1))
+
+
+def test_the_profile_has_length_one():
+    profile = taste_vector([(unit(1, 2), 5), (unit(3, 1), 2)])
+    assert np.linalg.norm(profile) == pytest.approx(1)
+
+
+def test_no_profile_without_ratings_or_when_they_cancel_out():
+    assert taste_vector([]) is None
+    a = unit(1, 0)
+    assert taste_vector([(a, 5), (a, 1)]) is None
+
+
+def test_center_removes_the_common_part_and_keeps_length_one():
+    common = np.array([10, 0, 0], dtype=np.float32)
+    vectors = np.stack([common + [0, 1, 0], common + [0, -1, 0], common + [0, 0, 1]])
+    centered = center(vectors)
+    assert np.allclose(np.linalg.norm(centered, axis=1), 1)
+    # Without the common part the first two point in opposite directions.
+    assert centered[0] @ centered[1] < 0
+
+
+def test_match_percentage_is_the_rank_in_the_catalog_from_1_to_99():
+    similarities = np.array([0.1, 0.9, -0.5, 0.4, 0.2])
+    assert match_percentages(similarities).tolist() == [26, 99, 1, 75, 50]
+
+
+def test_a_catalog_of_one_movie_is_a_full_match():
+    assert match_percentages(np.array([0.3])).tolist() == [99]
+
+
+def test_with_no_answers_the_most_popular_movies_come_first():
+    candidates = np.stack([unit(1, 0, 0), unit(0, 1, 0), unit(0, 0, 1)])
+    assert pick_to_rate(candidates, np.empty((0, 3)), limit=2) == [0, 1]
+
+
+def test_movies_like_the_answered_ones_are_skipped_for_less_popular_different_ones():
+    answered = np.stack([unit(1, 0, 0)])
+    # The most popular candidate is nearly the movie already answered.
+    candidates = np.stack([unit(1, 0.05, 0), unit(0, 1, 0), unit(0, 0, 1)])
+    assert pick_to_rate(candidates, answered, limit=1) == [1]
+
+
+def test_each_pick_counts_as_answered_for_the_next_one():
+    # The second candidate is a near copy of the first, so the third comes before it.
+    candidates = np.stack([unit(1, 0, 0), unit(1, 0.05, 0), unit(0, 1, 0)])
+    assert pick_to_rate(candidates, np.empty((0, 3)), limit=2) == [0, 2]
+
+
+def test_asks_for_no_more_than_there_are():
+    candidates = np.stack([unit(1, 0)])
+    assert pick_to_rate(candidates, np.empty((0, 2)), limit=5) == [0]
+    assert pick_to_rate(np.empty((0, 2)), np.empty((0, 2)), limit=5) == []

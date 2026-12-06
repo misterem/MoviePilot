@@ -2,7 +2,13 @@
 name = "recommender"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["moviepilot-common"]
+dependencies = [
+    "boto3>=1.38",
+    "httpx2>=2.17",
+    "moviepilot-common",
+    "numpy>=2.2",
+    "pgvector>=0.4",
+]
 
 [tool.uv.sources]
 moviepilot-common = { workspace = true }
