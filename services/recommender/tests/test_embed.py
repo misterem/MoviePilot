@@ -228,3 +228,11 @@ def test_bedrock_errors_stop_the_job(code):
     stubber.add_client_error("invoke_model", service_error_code=code, http_status_code=400)
     with stubber, pytest.raises(EmbeddingUnavailable, match=code):
         BedrockEmbedder(client).embed("Arrival.")
+
+
+def test_a_missing_aws_profile_stops_the_job(monkeypatch, tmp_path):
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
+    monkeypatch.setenv("AWS_PROFILE", "does-not-exist")
+    with pytest.raises(EmbeddingUnavailable, match="does-not-exist"):
+        BedrockEmbedder()

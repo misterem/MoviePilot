@@ -117,7 +117,10 @@ class BedrockEmbedder:
             connect_timeout=5,
             read_timeout=30,
         )
-        self._client = client or boto3.client("bedrock-runtime", config=config)
+        try:
+            self._client = client or boto3.client("bedrock-runtime", config=config)
+        except BotoCoreError as error:  # e.g. AWS_PROFILE names no profile in ~/.aws
+            raise EmbeddingUnavailable(str(error)) from error
 
     def embed(self, text: str) -> list[float]:
         body = {"inputText": text, "dimensions": DIMENSIONS, "normalize": True}
