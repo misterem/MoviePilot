@@ -67,6 +67,21 @@ def test_allow_lists_the_methods_of_every_route_on_the_path(client):
     assert response.headers["allow"] == "DELETE, PUT"
 
 
+def test_allow_falls_back_to_starlette_when_the_search_finds_nothing():
+    """The search does not handle routers included with a prefix; then Starlette's header stays."""
+    router = APIRouter()
+
+    @router.put("/things/{thing_id}")
+    def put_thing(thing_id: int):
+        return {}
+
+    app = create_base_app("test", make_engine(DEAD_DATABASE))
+    app.include_router(router, prefix="/v1")
+    response = TestClient(app).post("/v1/things/1")
+    assert_problem(response, 405, "method_not_allowed")
+    assert response.headers["allow"] == "PUT"
+
+
 def test_invalid_input_names_the_field_without_echoing_the_value(client):
     response = client.get("/items/not-a-number")
     body = assert_problem(response, 422, "validation_error")

@@ -79,8 +79,9 @@ def install_error_handlers(app: FastAPI) -> None:
     def on_http_error(request: Request, exc: HTTPException):
         code = HTTP_CODES.get(exc.status_code, f"http_{exc.status_code}")
         headers = exc.headers
-        if exc.status_code == 405:
-            headers = (headers or {}) | {"Allow": _allowed_methods(request)}
+        allowed = _allowed_methods(request) if exc.status_code == 405 else ""
+        if allowed:  # Otherwise Starlette's own header stays.
+            headers = (headers or {}) | {"Allow": allowed}
         return problem_response(exc.status_code, code, str(exc.detail), headers=headers)
 
     @app.exception_handler(RequestValidationError)
@@ -105,7 +106,11 @@ def install_error_handlers(app: FastAPI) -> None:
 
 def _allowed_methods(request: Request) -> str:
     """Starlette names only the first route that matches the path. A path can have several, e.g.
-    PUT and DELETE in separate functions, so list the methods of all of them."""
+    PUT and DELETE in separate functions, so list the methods of all of them.
+
+    Looks inside included routers through FastAPI's `original_router`, which is not public API;
+    routers included with a prefix are not found. Either way the result is empty, and the caller
+    keeps Starlette's header. test_errors.py fails if FastAPI changes this."""
     return ", ".join(sorted(_methods(request.app.router.routes, request.scope)))
 
 
