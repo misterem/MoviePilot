@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Select, false, func, select
 from sqlalchemy.orm import Session
 
@@ -69,8 +69,14 @@ def list_movies(
     sort: Sort = Sort.popular,
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 24,
+    ids: Annotated[
+        list[Annotated[int, Field(ge=1, le=MAX_ID)]] | None,
+        Query(max_length=100, description="Only these movies, e.g. a user's watchlist"),
+    ] = None,
 ) -> MoviePage:
     matches = select(Movie)
+    if ids is not None:
+        matches = matches.where(Movie.tmdb_id.in_(ids))
     # Every word must appear, in any order.
     words = normalize(query).split()
     if query.strip() and not words:

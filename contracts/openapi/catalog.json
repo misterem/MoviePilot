@@ -106,6 +106,30 @@
               "default": 24,
               "title": "Page Size"
             }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "maximum": 2147483647,
+                    "minimum": 1
+                  },
+                  "maxItems": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these movies, e.g. a user's watchlist",
+              "title": "Ids"
+            },
+            "description": "Only these movies, e.g. a user's watchlist"
           }
         ],
         "responses": {
