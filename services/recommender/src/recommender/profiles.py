@@ -85,7 +85,9 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int], as_of: da
     # 1 - cosine distance is the cosine similarity. Postgres computes it next to the data.
     similarity = 1 - MovieVector.centered.cosine_distance(profile)
     rows = session.execute(
-        select(MovieVector.tmdb_id, similarity).where(MovieVector.centered.is_not(None))
+        select(MovieVector.tmdb_id, similarity)
+        .where(MovieVector.centered.is_not(None))
+        .order_by(MovieVector.tmdb_id)  # Equal similarities: the lower id ranks first.
     ).all()
     similarities = np.array([s for _, s in rows])
     percentages = match_percentages(similarities)

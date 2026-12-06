@@ -129,7 +129,11 @@ class BedrockEmbedder:
             read_timeout=30,
         )
         try:
-            self._client = client or boto3.client("bedrock-runtime", config=config)
+            # Passed on, since not every botocore reads AWS_REGION (None: the profile's region).
+            region = os.environ.get("AWS_REGION") or None
+            self._client = client or boto3.client(
+                "bedrock-runtime", region_name=region, config=config
+            )
         except BotoCoreError as error:  # e.g. AWS_PROFILE names no profile in ~/.aws
             raise EmbeddingUnavailable(str(error)) from error
 

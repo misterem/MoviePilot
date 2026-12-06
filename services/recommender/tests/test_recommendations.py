@@ -119,7 +119,8 @@ def test_a_new_rating_changes_the_list(catalog, recompute, as_user):
     # More romance at 5 stars than science fiction: romance moves to the top.
     recompute(DANA, loves_scifi_hates_horror() | {m: 5 for m in list(ROMANCE)[:7]})
     after = dana.get(f"/recommendations/{DANA}/movies/211").json()["match_pct"]
-    assert before < 70 < after
+    # Of 36 movies, the 12 romance ones were in the middle third and now take the top third.
+    assert before < 67 < after
 
 
 def test_removing_ratings_below_ten_closes_the_list_again(catalog, recompute, as_user):
