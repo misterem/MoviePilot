@@ -138,10 +138,14 @@ def as_user(app):
 
 @pytest.fixture
 def recompute(internal):
-    """Sends a user's ratings, {tmdb_id: stars}, as users-ratings does."""
+    """Sends a user's ratings, {tmdb_id: stars}, as users-ratings does: read now, unless
+    `as_of` says when."""
 
-    def send(user_id: int, ratings: dict[int, int]):
-        body = {"ratings": [{"tmdb_id": m, "stars": s} for m, s in ratings.items()]}
+    def send(user_id: int, ratings: dict[int, int], as_of: datetime | None = None):
+        body = {
+            "ratings": [{"tmdb_id": m, "stars": s} for m, s in ratings.items()],
+            "as_of": (as_of or datetime.now(UTC)).isoformat(),
+        }
         response = internal.post(f"/profiles/{user_id}/recompute", json=body)
         assert response.status_code == 204, response.text
         return response

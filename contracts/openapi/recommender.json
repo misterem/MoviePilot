@@ -42,7 +42,7 @@
           "profiles"
         ],
         "summary": "Recompute Profile",
-        "description": "Replaces the user's ratings and profile, and stores a new match % for every movie.",
+        "description": "Replaces the user's ratings and profile, and stores a new match % for every movie.\nRatings older than the ones already stored are ignored (still 204).",
         "operationId": "recompute_profile_profiles__user_id__recompute_post",
         "security": [
           {
@@ -293,11 +293,18 @@
             "maxItems": 20000,
             "title": "Ratings",
             "description": "All of the user's ratings"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of",
+            "description": "When users-ratings read them. Older than the last recompute: ignored."
           }
         },
         "type": "object",
         "required": [
-          "ratings"
+          "ratings",
+          "as_of"
         ],
         "title": "AllRatings"
       },

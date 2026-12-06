@@ -9,6 +9,7 @@ from botocore.stub import Stubber
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from recommender import profiles
 from recommender.embed import (
     MODEL_ID,
     BedrockEmbedder,
@@ -195,6 +196,25 @@ def test_profiles_saved_before_the_embeddings_are_rebuilt_after(engine, embed, r
     assert summary.profiles == 1
     with Session(engine) as session:
         assert session.get(TasteProfile, 7).vector is not None
+
+
+def test_a_rating_made_while_profiles_are_rebuilt_is_kept(engine, embed, recompute, monkeypatch):
+    recompute(7, {1: 5})
+    recompute(8, {1: 5})
+    original = profiles.recompute
+    other_rated = []
+
+    def rate_meanwhile(session, user_id, ratings, as_of):
+        # While the job rebuilds the first profile, the other user rates a movie.
+        if not other_rated:
+            other_rated.append(15 - user_id)
+            recompute(15 - user_id, {2: 4})
+        original(session, user_id, ratings, as_of)
+
+    monkeypatch.setattr(profiles, "recompute", rate_meanwhile)
+    embed()
+    with Session(engine) as session:
+        assert session.get(TasteProfile, other_rated[0]).ratings == {"2": 4}
 
 
 def bedrock_stub():

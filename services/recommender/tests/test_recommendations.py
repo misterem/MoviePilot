@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -189,3 +191,22 @@ def test_movies_with_the_same_match_pct_keep_their_order_by_similarity(
 
     body = as_user(DANA).get(f"/recommendations/{DANA}?limit=100").json()
     assert [item["tmdb_id"] for item in body["items"]] == expected
+
+
+def stored_ratings(engine, user_id: int) -> dict[str, int]:
+    with Session(engine) as session:
+        return session.get(TasteProfile, user_id).ratings
+
+
+def test_an_older_recompute_that_arrives_late_changes_nothing(engine, catalog, recompute):
+    now = datetime.now(UTC)
+    recompute(DANA, {100: 5, 200: 1}, as_of=now)
+    recompute(DANA, {100: 5}, as_of=now - timedelta(seconds=1))
+    assert stored_ratings(engine, DANA) == {"100": 5, "200": 1}
+    recompute(DANA, {100: 4}, as_of=now + timedelta(seconds=1))
+    assert stored_ratings(engine, DANA) == {"100": 4}
+
+
+def test_recompute_needs_to_know_when_the_ratings_were_read(internal):
+    body = {"ratings": [{"tmdb_id": 100, "stars": 5}]}
+    assert_problem(internal.post(f"/profiles/{DANA}/recompute", json=body), 422, "validation_error")

@@ -42,6 +42,9 @@ class TasteProfile(Base):
     # be rebuilt after new embeddings without asking users-ratings.
     ratings: Mapped[dict[str, int]] = mapped_column(JSONB)
     rating_count: Mapped[int]
+    # When users-ratings read those ratings. A recompute with older ratings is ignored, so calls
+    # that arrive out of order cannot bring back an old rating.
+    ratings_as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # None until at least one rated movie has an embedding.
     vector = mapped_column(Vector(DIMENSIONS))
     # Goes up by one at each recompute; feature 6 caches explanations per version.

@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 import httpx2
 import pytest
@@ -151,7 +152,17 @@ def test_removing_a_rating_recomputes_too(dana, recommender):
     dana.put(f"/me/ratings/{ARRIVAL}", json={"stars": 5})
     dana.delete(f"/me/ratings/{ARRIVAL}")
     assert len(recommender.calls) == 2
-    assert json.loads(recommender.calls[-1].content) == {"ratings": []}
+    assert json.loads(recommender.calls[-1].content)["ratings"] == []
+
+
+def test_each_recompute_says_when_the_ratings_were_read(dana, recommender):
+    # The recommender keeps the newest, so calls that arrive out of order change nothing.
+    dana.put(f"/me/ratings/{ARRIVAL}", json={"stars": 5})
+    dana.delete(f"/me/ratings/{ARRIVAL}")
+    dana.put(f"/me/ratings/{HER}", json={"stars": 3})
+    times = [datetime.fromisoformat(json.loads(c.content)["as_of"]) for c in recommender.calls]
+    assert all(t.tzinfo is not None for t in times)
+    assert times == sorted(times) and len(set(times)) == 3
 
 
 def test_watchlist_and_haven_t_seen_do_not_recompute(dana, recommender):
