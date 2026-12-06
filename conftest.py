@@ -34,6 +34,13 @@ def enricher_secret(monkeypatch):
     return "test-secret"
 
 
+@pytest.fixture(autouse=True)
+def users_ratings_secrets(monkeypatch):
+    """users-ratings does not start without them."""
+    monkeypatch.setenv("JWT_SECRET", "test-jwt-secret-that-is-at-least-32-bytes")
+    monkeypatch.setenv("INTERNAL_SECRET", "test-internal-secret")
+
+
 @pytest.fixture
 def service_database(postgres, monkeypatch):
     """Returns a function: service name -> URL of its migrated database, as its own role."""
