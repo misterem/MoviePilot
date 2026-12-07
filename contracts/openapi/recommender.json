@@ -168,7 +168,7 @@
             "description": "Fewer than 10 ratings"
           },
           "503": {
-            "description": "No embeddings yet, or none for the rated movies"
+            "description": "No embeddings yet, none for the rated movies, or no list yet"
           }
         }
       }
@@ -251,7 +251,7 @@
             "description": "Fewer than 10 ratings"
           },
           "503": {
-            "description": "No embeddings yet, or none for the rated movies"
+            "description": "No embeddings yet, none for the rated movies, or no list yet"
           }
         }
       }

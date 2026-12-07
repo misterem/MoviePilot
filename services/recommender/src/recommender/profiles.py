@@ -92,12 +92,8 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int], as_of: da
         return True
     # "similarity": how alike each movie is to the profile, as a rank in the catalog.
     to_profile = vectors @ profile
-    # "predicted": stars predicted from the rated movies most like it. Cosine similarity of
-    # every movie to each rated movie (vectors have length 1).
-    similarity = vectors @ vectors[rows].T
-    # A rated movie is predicted from the other rated movies, not from its own rating.
-    similarity[rows, np.arange(len(rows))] = 0
-    predicted = predicted_stars(similarity, stars)
+    # "predicted": stars predicted from the rated movies most like it.
+    predicted = _predict(vectors, rows, stars)
     lists = {
         "predicted": (predicted_percentages(predicted), predicted_ranks(predicted, to_profile)),
         "similarity": (similarity_percentages(to_profile), similarity_ranks(to_profile)),
@@ -121,6 +117,25 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int], as_of: da
         ],
     )
     return True
+
+
+# Movies predicted at a time. All at once, a user who rated thousands of movies would need a
+# catalog-by-rated similarity matrix, and its copies, of hundreds of MB.
+CHUNK = 500
+
+
+def _predict(vectors: np.ndarray, rows: np.ndarray, stars: np.ndarray) -> np.ndarray:
+    """Predicted stars for every movie; `rows` are the rated movies' rows in `vectors`."""
+    rated = vectors[rows]
+    predicted = np.empty(len(vectors))
+    for start in range(0, len(vectors), CHUNK):
+        # Cosine similarity of each movie to each rated movie (vectors have length 1).
+        similarity = vectors[start : start + CHUNK] @ rated.T
+        # A rated movie is predicted from the other rated movies, not from its own rating.
+        inside = np.flatnonzero((rows >= start) & (rows < start + CHUNK))
+        similarity[rows[inside] - start, inside] = 0
+        predicted[start : start + CHUNK] = predicted_stars(similarity, stars)
+    return predicted
 
 
 def recompute_all(session: Session, user_ids: Sequence[int] | None = None) -> int:

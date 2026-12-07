@@ -6,9 +6,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from recommender.main import _start_up
 from recommender.models import DIMENSIONS, MovieVector, Recommendation, TasteProfile
-from recommender.profiles import recompute_missing
+from recommender.profiles import _predict
 from recommender.taste import predicted_stars, taste_vector
+from recommender.vectors import recenter, save_embedding
 
 
 def axis(index: int, other: int | None = None, weight: float = 0.0) -> np.ndarray:
@@ -261,19 +263,35 @@ def methods_stored(engine, user_id: int) -> set[str]:
         )
 
 
-def test_lists_missing_a_method_are_rebuilt_at_start(engine, catalog, recompute):
-    recompute(DANA, loves_scifi_hates_horror())
-    recompute(LEE, loves_scifi_hates_horror())
+def forget_predicted_list(engine, user_id: int) -> None:
+    """As stored before the "predicted" method existed."""
     with Session(engine) as session:
-        # As stored before "predicted" existed.
         session.execute(
             delete(Recommendation).where(
-                Recommendation.user_id == DANA, Recommendation.method == "predicted"
+                Recommendation.user_id == user_id, Recommendation.method == "predicted"
             )
         )
         session.commit()
-        assert recompute_missing(session) == 1  # Lee's lists are complete.
+
+
+def test_a_missing_list_is_not_ready_rather_than_empty(engine, catalog, recompute, as_user):
+    recompute(DANA, loves_scifi_hates_horror())
+    forget_predicted_list(engine, DANA)
+    dana = as_user(DANA)
+    assert_problem(dana.get(f"/recommendations/{DANA}"), 503, "profile_not_ready")
+    assert_problem(dana.get(f"/recommendations/{DANA}/movies/200"), 503, "profile_not_ready")
+    # The other method's list is still there.
+    assert dana.get(f"/recommendations/{DANA}?method=similarity").json()["items"]
+
+
+def test_lists_missing_a_method_are_rebuilt_at_start(engine, catalog, recompute, caplog):
+    recompute(DANA, loves_scifi_hates_horror())
+    recompute(LEE, loves_scifi_hates_horror())
+    forget_predicted_list(engine, DANA)
+    caplog.set_level("INFO", logger="recommender.main")
+    _start_up(engine)
     assert methods_stored(engine, DANA) == {"predicted", "similarity"}
+    assert "rebuilt 1 lists" in caplog.text  # Lee's lists were complete.
 
 
 def stored_ratings(engine, user_id: int) -> dict[str, int]:
@@ -301,3 +319,39 @@ def test_ratings_without_embeddings_give_no_list_yet(catalog, recompute, as_user
     dana = as_user(DANA)
     assert_problem(dana.get(f"/recommendations/{DANA}"), 503, "profile_not_ready")
     assert_problem(dana.get(f"/recommendations/{DANA}/movies/100"), 503, "profile_not_ready")
+
+
+def test_a_recompute_uses_what_the_embed_job_changed(engine, catalog, recompute, as_user):
+    """The recompute keeps the movie vectors in memory; a new embedding, or a removed movie,
+    must still reach the next list."""
+    ratings = loves_scifi_hates_horror()
+    recompute(DANA, ratings)
+    dana = as_user(DANA)
+    path = f"/recommendations/{DANA}/movies/211"
+    before = dana.get(path).json()["match_pct"]
+
+    # The movie's text changed and it is embedded again, now like the liked science fiction.
+    with Session(engine) as session:
+        save_embedding(session, 211, 24, "hash-211-new", SCIFI[100].tolist())
+        recenter(session)
+        session.commit()
+    recompute(DANA, ratings)
+    assert dana.get(path).json()["match_pct"] > before
+
+    # The movie left the catalog.
+    with Session(engine) as session:
+        session.execute(delete(MovieVector).where(MovieVector.tmdb_id == 211))
+        recenter(session)
+        session.commit()
+    recompute(DANA, ratings)
+    assert_problem(dana.get(path), 404, "movie_not_found")
+
+
+def test_predictions_in_chunks_are_the_same_as_all_at_once(random_catalog, monkeypatch):
+    ids, matrix, ratings = random_catalog
+    rows = np.array([ids.index(m) for m in ratings])
+    stars = np.array(list(ratings.values()))
+    whole = matrix @ matrix[rows].T
+    whole[rows, np.arange(len(rows))] = 0
+    monkeypatch.setattr("recommender.profiles.CHUNK", 7)  # Rated movies fall in several chunks.
+    np.testing.assert_allclose(_predict(matrix, rows, stars), predicted_stars(whole, stars))

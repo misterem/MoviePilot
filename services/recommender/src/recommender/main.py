@@ -47,5 +47,5 @@ def _start_up(engine: Engine) -> None:
             # Lists stored before a method existed get it.
             if rebuilt := recompute_missing(session):
                 logger.info("rebuilt %d lists missing a method", rebuilt)
-    except Exception as error:  # Only a head start: the next recompute does both anyway.
-        logger.info("start-up work not done: %s", type(error).__name__)
+    except Exception:  # The next recompute of each user does the same, so the service goes on.
+        logger.exception("start-up work failed; lists missing a method wait for a new rating")

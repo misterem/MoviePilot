@@ -6,7 +6,7 @@ from typing import Annotated
 import numpy as np
 from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import exists, select
 
 from moviepilot_common import ProblemError
 
@@ -72,11 +72,19 @@ def _profile_with_a_list(session: SessionDep, user_id: int) -> TasteProfile:
     return profile
 
 
+def _require_list(session: SessionDep, user_id: int, method: Method) -> None:
+    """A list for this method may be missing, e.g. stored before the method existed and not yet
+    rebuilt. That is not the same as having rated every movie."""
+    stored = exists().where(Recommendation.user_id == user_id, Recommendation.method == method)
+    if not session.scalar(select(stored)):
+        raise ProblemError(503, "profile_not_ready", "Your list is not ready yet")
+
+
 @router.get(
     "",
     responses={
         409: {"description": "Fewer than 10 ratings"},
-        503: {"description": "No embeddings yet, or none for the rated movies"},
+        503: {"description": "No embeddings yet, none for the rated movies, or no list yet"},
     },
 )
 def recommendations(
@@ -98,6 +106,8 @@ def recommendations(
         .order_by(Recommendation.rank)
         .limit(limit)
     ).all()
+    if not rows:
+        _require_list(session, user_id, method)
     return RecommendationList(
         items=[Match(tmdb_id=r.tmdb_id, match_pct=r.match_pct, method=method) for r in rows],
         method=method,
@@ -111,7 +121,7 @@ def recommendations(
     "/movies/{tmdb_id}",
     responses={
         409: {"description": "Fewer than 10 ratings"},
-        503: {"description": "No embeddings yet, or none for the rated movies"},
+        503: {"description": "No embeddings yet, none for the rated movies, or no list yet"},
     },
 )
 def movie_match(
@@ -124,6 +134,7 @@ def movie_match(
     _profile_with_a_list(session, user_id)
     row = session.get(Recommendation, (user_id, method, tmdb_id))
     if row is None:
+        _require_list(session, user_id, method)
         raise ProblemError(404, "movie_not_found", "This movie has no match yet")
     return Match(tmdb_id=tmdb_id, match_pct=row.match_pct, method=method)
 
