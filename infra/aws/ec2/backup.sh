@@ -5,6 +5,12 @@
 source "$(dirname "$0")/lib.sh"
 reason=${1:?usage: backup.sh <reason>}
 
+# A database without movies is a new or lost one: its dump must never become the newest backup.
+if database_is_empty; then
+  log "Not backing up: the database has no movies"
+  exit 1
+fi
+
 tmp_dir="$DATA_DIR/tmp"
 mkdir -p "$tmp_dir"
 file=$(mktemp "$tmp_dir/backup.XXXXXX")

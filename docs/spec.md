@@ -113,7 +113,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
 | NFR6 | Secrets in SSM Parameter Store; no keys in the repo |
 | NFR7 | A rating is saved even if the recompute call fails (2 s timeout); the next recompute uses all ratings |
-| NFR8 | Data survives EC2 stop or termination (separate EBS volume). `pg_dump` to S3 at boot, before deploys and every 2 h: losing the disk costs at most ~2 h of running time |
+| NFR8 | Data survives EC2 stop or termination (separate EBS volume). `pg_dump` to S3 at boot, before deploys, every 2 h and at shutdown: losing the disk costs at most ~2 h of running time |
 | NFR9 | After a start, every service comes back without manual steps. **Known limit:** the AWS account stops EC2 several times a day, so the site is down until it is started again |
 
 ## 6. Data model
@@ -175,15 +175,16 @@ flowchart TB
   L --> SSM
   S4 --> LF[Langfuse Cloud]
 ```
-- **Instance:** `t4g.small` (ARM, 2 GB, plus 2 GB swap), Amazon Linux 2023. A 16 GB root disk, and a separate 10 GB data volume for Postgres and Caddy's certificates, kept when the instance is replaced. Only ports 80 and 443 are open; shell access is through SSM Session Manager (no SSH).
+- **Instance:** `t4g.small` (ARM, 2 GB, plus 2 GB swap), Amazon Linux 2023. A 16 GB root disk, and a separate 10 GB data volume for Postgres and Caddy's certificates, kept when the instance is deleted (to give it to a new instance through the stack, detach it first; see the README). Only ports 80 and 443 are open; shell access is through SSM Session Manager (no SSH).
 - **Domain:** a subdomain we own points (A record, on Netlify) to the Elastic IP. Caddy gets and renews the HTTPS certificate. The domain lives in SSM (`SITE_ADDRESS`), not in the repo.
 - **Secrets:** SSM Parameter Store under `/moviepilot/` (`infra/aws/put-secrets.sh` creates them). At boot and each deploy they are written to a root-only `.env` on a RAM disk.
-- **Boot** (`moviepilot.service`, `infra/aws/ec2/boot.sh`): sync the release files from S3 → secrets from SSM → pull images from ECR (if that fails, the images on disk) → start Postgres → if the database has no movies (a new volume), restore the newest backup from S3 → start the rest → back up.
-- **Backups:** `pg_dump` to S3 at boot, before each deploy and every 2 h, kept 14 days. `restore.sh` restores the newest or a named one; `restore.sh --check` restores into a scratch database and compares row counts.
+- **Boot** (`moviepilot.service`, `infra/aws/ec2/boot.sh`): sync the release files from S3 → secrets from SSM → pull images from ECR (if that fails, the images on disk) → start Postgres → if the database has no movies (a new volume), restore the newest backup from S3 → start the rest → back up. If S3 cannot be asked, the boot fails and systemd tries again (at most 10 times an hour); it never takes "no answer" for "no backup".
+- **Backups:** `pg_dump` to S3 at boot, before each deploy, every 2 h and when the instance stops, kept 14 days. A database without movies is never backed up, so an empty one cannot replace a real backup. A restore always starts the services again; a failed one leaves the old data (one transaction). `restore.sh` restores the newest or a named one; `restore.sh --check` restores into a scratch database and compares row counts.
 - **Deploy** (on merge to `main`, `infra/aws/release.sh`): GitHub Actions signs in with an OIDC role trusted only for `main` of this repo (no AWS keys in GitHub), builds ARM images, pushes them to ECR, uploads the release files to S3 and updates the Lambda. If the instance is running, SSM Run Command backs up and moves the services to the new images; if it is stopped, its next boot does. CI never starts the instance.
-- **OMDB job:** a Lambda (container image), every hour, one run at a time. It reads its secrets from SSM and calls catalog through Caddy. It stops reserving 5 minutes before its 15-minute limit. While EC2 is stopped catalog is unreachable and the run ends without an error; catalog's daily count keeps every UTC day under the limit.
+- **OMDB job:** a Lambda (container image), every hour, one run at a time. It reads its secrets from SSM and calls catalog through Caddy. It stops reserving 7.5 minutes before its 15-minute limit (the slowest batch takes 400 s). While EC2 is stopped catalog is unreachable and the run ends without an error; catalog's daily count keeps every UTC day under the limit.
 - **Access:** EC2 uses an IAM instance role (no static keys), with a metadata hop limit of 1 so containers cannot use it. The course's `students` group may call Bedrock only for Claude and Nova, so Titan embeddings use a Bedrock API key from SSM (only the embed job gets it); the instance role has no Bedrock permission yet.
 - **Internal endpoints:** Caddy answers 404 for `/api/recommender/profiles/*` (users-ratings calls it directly), on top of its shared secret. The OMDB endpoints stay reachable for the Lambda and need `ENRICHER_SECRET`. The services trust `X-Forwarded-*` because only Caddy reaches them.
+- **Shared account:** every admin of the course account can read the SSM parameters and the backups (users' emails and ratings) and open sessions on the instance. A known limit of the course setup.
 - **Stopped instance:** the course account stops EC2 at 01:00, 08:00 and 16:00 (Israel time); the site is down until someone starts it, then it comes back on its own (NFR9). We do not work around the stop.
 - **Cost:** about $19 a month running all the time, about $10 with the stops (instance, disks, public IPv4; ECR, S3, Lambda and logs under $1.50).
 

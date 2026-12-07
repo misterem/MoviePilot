@@ -70,7 +70,9 @@ Then: an A record for the domain → the stack's `ElasticIp` output; `https://<d
 - The course account stops the instance several times a day. Start it with `aws ec2 start-instances --instance-ids <InstanceId>`; the site is back within a minute, with no other step.
 - A shell on the instance: `aws ssm start-session --target <InstanceId>` (needs the Session Manager plugin). The app is in `/opt/moviepilot`; logs are in CloudWatch (`/moviepilot/app`) and `journalctl -u moviepilot`.
 - Backups go to `s3://<BucketName>/backups/` at boot, before each deploy and every 2 hours. On the instance: `sudo bash /opt/moviepilot/infra/aws/ec2/restore.sh --check` restores the newest into a scratch database and compares row counts; without `--check` it replaces the live database (optionally a named backup: `restore.sh backups/<file>.dump`).
-- Changed a secret: `infra/aws/put-secrets.sh --replace NAME`, then deploy again (Actions → Deploy → Run workflow).
+- Changed a secret: `infra/aws/put-secrets.sh --replace NAME`, then deploy again (Actions → Deploy → Run workflow). Database passwords are refused: Postgres keeps the old one. To change one, run `ALTER ROLE <role> PASSWORD '<new>'` in the database first (`docker compose exec postgres psql -U postgres` on the instance), then set the same value with `aws ssm put-parameter --overwrite`, then deploy.
+- A bad release: images tagged `latest` have already moved, so the next boot would pull them too. Roll back by reverting the change on `main`; the revert deploys like any merge. Every image is also tagged with its commit, in ECR.
+- A new instance through the stack (a new AMI or zone) would fail, because the data volume is still attached to the old one. Stop the instance, detach `moviepilot-data`, then update the stack; the new instance restores from the volume, or from S3 if the volume is new.
 
 ## Develop
 Needs [uv](https://docs.astral.sh/uv/) and Node 26. Docker must be running for the Python tests.

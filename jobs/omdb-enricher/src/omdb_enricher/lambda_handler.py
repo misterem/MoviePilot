@@ -15,9 +15,10 @@ from .enricher import CatalogClient, CatalogError
 from .enricher import enrich as enrich_movies
 from .omdb import OmdbClient
 
-# A batch of 20 movies takes well under a minute; leave room for a slow one before the 15-minute
-# Lambda limit, so a run never ends with movies reserved but not fetched.
-RESERVE_MARGIN_MS = 5 * 60_000
+# The slowest possible batch: 20 movies x (OMDB 10 s + catalog 10 s) = 400 s. Stop reserving when
+# less than that (plus a margin) is left of the 15-minute limit, so a run never ends with movies
+# reserved but not fetched.
+RESERVE_MARGIN_MS = 450_000
 PARAMETERS = ("SITE_ADDRESS", "ENRICHER_SECRET", "OMDB_API_KEY")
 
 

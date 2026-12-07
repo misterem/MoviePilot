@@ -169,8 +169,12 @@ Resources:
                 Action: s3:ListBucket
                 Resource: !GetAtt Bucket.Arn
               - Effect: Allow
-                Action: [s3:GetObject, s3:PutObject]
+                Action: s3:GetObject
                 Resource: !Sub "${Bucket.Arn}/*"
+              # Writes only backups: it runs the release files as root, so it must not change them.
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${Bucket.Arn}/backups/*"
               - Effect: Allow
                 Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
                 Resource:
@@ -266,6 +270,9 @@ Resources:
             cat >/etc/systemd/system/moviepilot.service <<'EOF'
             [Unit]
             Description=MoviePilot: release files, secrets, images, restore if empty, the site
+            # At most 10 tries in an hour (e.g. S3 unreachable), then it stops trying until restarted.
+            StartLimitIntervalSec=1h
+            StartLimitBurst=10
             Requires=docker.service
             After=docker.service network-online.target
             Wants=network-online.target
@@ -279,7 +286,11 @@ Resources:
             # --exact-timestamps: without it a download skips changed files of the same size.
             ExecStartPre=-/usr/bin/aws s3 sync --only-show-errors --delete --exact-timestamps s3://${!BUCKET}/release/ /opt/moviepilot/
             ExecStart=/bin/bash /opt/moviepilot/infra/aws/ec2/boot.sh
+            # A backup when the instance stops (the course stops it several times a day), so a short
+            # session is in S3 without waiting for the 2-hour timer. Docker still runs at that point.
+            ExecStop=-/bin/bash /opt/moviepilot/infra/aws/ec2/backup.sh shutdown
             TimeoutStartSec=900
+            TimeoutStopSec=120
             # Retries, e.g. on the first boot before the first release is uploaded.
             Restart=on-failure
             RestartSec=30

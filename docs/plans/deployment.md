@@ -26,7 +26,7 @@
 | Bedrock on EC2 | Nothing on EC2 calls Bedrock in this feature: the vectors come with the copied database. The Bedrock API key goes to SSM (`/moviepilot/AWS_BEARER_TOKEN_BEDROCK`) so the embed job can run on EC2 and feature 6 can use it. The instance role gets **no** Bedrock permission now | An instance role allowed to call Titan (the course's deny is on the `students` group, not on roles, but that would get around the course's limit) |
 | Secrets | SSM Parameter Store under `/moviepilot/`, SecureString. At boot a script writes them to a root-only `.env` on a RAM disk. The domain is one of them, so it stays out of the repo | Secrets Manager (costs per secret); CloudFormation parameters (visible in the console) |
 | Database passwords | Random hex (no `%` or `@`, so they are safe in `DATABASE_URL`) | URL-escaping in compose (compose cannot) |
-| OMDB job | Lambda `moviepilot-omdb-enricher` (ARM container image of the existing job), every hour by EventBridge Scheduler, one run at a time. It calls catalog through Caddy over HTTPS with `ENRICHER_SECRET`. It stops reserving movies 4 min before its 15-min limit; the next hour continues. Catalog unreachable (EC2 stopped): logs it and ends without an error, so a stopped site is not an alarm every hour | Cron on EC2 (misses everything while stopped, which is most of the time) |
+| OMDB job | Lambda `moviepilot-omdb-enricher` (ARM container image of the existing job), every hour by EventBridge Scheduler, one run at a time. It calls catalog through Caddy over HTTPS with `ENRICHER_SECRET`. It stops reserving movies 7.5 min before its 15-min limit (the slowest batch takes 400 s); the next hour continues. Catalog unreachable (EC2 stopped): logs it and ends without an error, so a stopped site is not an alarm every hour | Cron on EC2 (misses everything while stopped, which is most of the time) |
 | Backups | `pg_dump -Fc` to `s3://moviepilot-…/backups/`, at boot, before each deploy and every 2 h (systemd timer). Kept 14 days | EBS snapshots (no off-instance restore test) |
 
 ## Protecting internal endpoints in production
@@ -38,7 +38,7 @@
 
 ## Stop and start
 **Boot order** (`moviepilot.service`, after Docker and the network):
-1. The data volume is mounted (`/etc/fstab` by UUID).
+1. The data volume is mounted (`/etc/fstab` by label).
 2. `/moviepilot/*` from SSM → `.env`; the release files from S3.
 3. Log in to ECR, `docker compose pull`. If that fails, it starts the images already on disk.
 4. If the Postgres folder is empty (new volume): start Postgres alone, restore the newest backup from S3 if there is one.
@@ -83,7 +83,7 @@ Not in the stack: the SSM parameters (you create them with `infra/aws/put-secret
 4. Run `infra/aws/push-local-db.sh` once, then stop running the OMDB job locally.
 
 ## Steps
-1. Prod-ready images and config: `image:` names, Caddy site address from env with certificates on the data disk, the recompute block, `FORWARDED_ALLOW_IPS`, TCP keepalives and a statement timeout on DB connections (the "frozen Postgres" leftover).
+1. Prod-ready images and config: `image:` names, Caddy site address from env with certificates on the data disk, the recompute block, `FORWARDED_ALLOW_IPS`, TCP keepalives on DB connections (the "frozen Postgres" leftover).
 2. Lambda handler around `enricher.run` with a deadline and the "catalog unreachable" end; tests first (fake catalog, moto for SSM).
 3. EC2 scripts (`boot.sh`, `deploy.sh`, `backup.sh`, `restore.sh`, `render-env.sh`) and systemd units; a CI test runs backup → restore against a real Postgres with moto as S3, plus `shellcheck`.
 4. CloudFormation template + `cfn-lint` in CI; `put-secrets.sh`, `push-local-db.sh`.
@@ -105,3 +105,14 @@ Not in the stack: the SSM parameters (you create them with `infra/aws/put-secret
 - Stopped: the Lambda ended with `catalog_unreachable`, no error; a release uploaded everything and said the instance would take it at its next boot. Started: the site answered within 30 s, with no manual step.
 - Running: a release backed up, pulled and moved every service to the new images.
 - The Lambda with the site up reached catalog and stopped at today's limit (already used by the local job).
+
+## After review
+- An S3 error when listing backups fails the boot (systemd tries again, at most 10 times an hour) instead of counting as "no backup", which would have started an empty site whose dumps became the newest backups. Also, a database without movies is never backed up.
+- A restore always starts the services again, even when it fails.
+- `put-secrets.sh --replace` refuses database passwords; the README explains how to change one.
+- The instance may write only `backups/` in S3, not the release files it runs.
+- The Lambda stops reserving 7.5 minutes before its limit (the slowest batch takes 400 s).
+- A backup when the instance stops.
+- Docs: what "kept" means for the data volume and how to replace the instance, the shared account as a known limit, rollback by reverting on `main`. The deploy job's actions are pinned to commits.
+- The roadmap says "In review" until the first deploy run after the merge is green.
+

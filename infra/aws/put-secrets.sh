@@ -1,11 +1,19 @@
 #!/bin/bash
 # Run once, by hand, with your AWS credentials: creates the SSM parameters the site reads at boot
 # (/moviepilot/*). Passwords and secrets are generated; you are asked for the rest, without echo.
-# Existing parameters are left alone, so it is safe to run again; --replace NAME asks again for one.
+# Existing parameters are left alone, so it is safe to run again; --replace NAME makes or asks for a
+# new value for one (not for database passwords).
 set -euo pipefail
 export AWS_REGION=${AWS_REGION:-us-east-1}
 replace=${2:-}
 [[ "${1:-}" == "--replace" ]] || replace=""
+case "$replace" in
+  POSTGRES_PASSWORD | *_DB_PASSWORD)
+    # The Postgres roles keep their password: init.sh sets it only on an empty data volume.
+    echo "Refusing to replace $replace: the database would keep the old password. Change it in" >&2
+    echo "Postgres first (ALTER ROLE ... PASSWORD), then in SSM; see the README." >&2
+    exit 1 ;;
+esac
 
 exists() {
   [[ "$1" != "$replace" ]] && aws ssm get-parameter --name "/moviepilot/$1" >/dev/null 2>&1

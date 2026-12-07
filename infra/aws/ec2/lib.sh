@@ -36,9 +36,11 @@ postgres_running() {
   [[ -n "${PG_CONTAINER:-}" ]] || [[ -n "$(compose ps -q --status running postgres 2>/dev/null)" ]]
 }
 
-# The services that use the database. Stopped around a restore; tests have none.
+# The services that use the database, stopped around a restore. Tests set it empty.
+APP_SERVICES=${APP_SERVICES-users-ratings catalog recommender ai}
 app_services() {
-  [[ -n "${PG_CONTAINER:-}" ]] || compose "$@" users-ratings catalog recommender ai
+  # shellcheck disable=SC2086  # a list of names
+  [[ -z "$APP_SERVICES" ]] || compose "$@" $APP_SERVICES
 }
 
 # 't' when catalog has no movies (or no movies table yet). The table is only read when it exists:
@@ -46,8 +48,18 @@ app_services() {
 EMPTY_DB="SELECT CASE WHEN to_regclass('catalog.movies') IS NULL THEN true ELSE (xpath('/row/e/text()',
   query_to_xml('SELECT NOT EXISTS (SELECT FROM catalog.movies) AS e', false, true, '')))[1]::text::boolean END"
 
+# The newest backup's key; empty if there is none. Fails if S3 cannot be asked: "no answer" must
+# never be taken for "no backup", or a new volume would start empty and overwrite the backups.
 latest_backup() {
+  local key
   # shellcheck disable=SC2016  # a JMESPath literal, not a shell expression
-  aws s3api list-objects-v2 --bucket "$BUCKET" --prefix backups/ \
-    --query 'sort_by(Contents || `[]`, &Key)[-1].Key' --output text | grep -v '^None$' || true
+  key=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix backups/ \
+    --query 'sort_by(Contents || `[]`, &Key)[-1].Key' --output text) \
+    || { log "Cannot list backups in s3://$BUCKET/backups/"; return 1; }
+  [[ "$key" == None ]] && key=""
+  echo "$key"
+}
+
+database_is_empty() {
+  [[ "$(pg psql -U postgres -d "$DB" -Atc "$EMPTY_DB")" == t ]]
 }

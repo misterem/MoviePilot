@@ -66,6 +66,7 @@ def env(s3_url, database, tmp_path):
         "AWS_SECRET_ACCESS_KEY": "test",
         "PG_CONTAINER": database.get_wrapped_container().name,
         "DATA_DIR": str(tmp_path),
+        "APP_SERVICES": "",
     }
     for item in s3.list_objects_v2(Bucket=BUCKET).get("Contents", []):
         s3.delete_object(Bucket=BUCKET, Key=item["Key"])
@@ -205,3 +206,51 @@ def test_boot_sees_a_database_without_movies_as_empty(env):
     assert empty() == "t"
     sql(env, "catalog", "INSERT INTO movies VALUES (1)")
     assert empty() == "f"
+
+
+def test_an_s3_error_is_not_mistaken_for_no_backup(env):
+    unreachable = {**env, "AWS_ENDPOINT_URL": "http://127.0.0.1:9", "AWS_MAX_ATTEMPTS": "1"}
+    result = script("restore.sh", unreachable, check=False)
+    assert result.returncode != 0
+    assert "No backup" not in result.stderr
+    assert "Cannot list backups" in result.stderr
+
+
+def test_a_database_without_movies_is_not_backed_up(env):
+    sql(env, "catalog", "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int)")
+    result = script("backup.sh", env, "timer", check=False)
+    assert result.returncode != 0
+    assert "no movies" in result.stderr
+    assert backups(env) == []
+
+
+def test_services_are_started_again_when_a_restore_fails(env, tmp_path):
+    # A fake docker compose records what restore.sh asks of the services.
+    calls = tmp_path / "calls"
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "docker").write_text(
+        f'#!/bin/bash\nif [[ "$1" == compose ]]; then echo "$@" >>{calls}; exit 0; fi\n'
+        f'exec {shutil.which("docker")} "$@"\n'
+    )
+    (fake / "docker").chmod(0o755)
+    sql(
+        env,
+        "catalog",
+        "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int); "
+        "INSERT INTO movies VALUES (1)",
+    )
+    script("backup.sh", env, "test")
+    # The download works; pg_restore fails, because the container does not exist.
+    broken = {
+        **env,
+        "PATH": f"{fake}:{env['PATH']}",
+        "APP_SERVICES": "catalog",
+        "PG_CONTAINER": "no-such-container",
+    }
+    result = script("restore.sh", broken, check=False)
+    assert result.returncode != 0, result.stderr
+    assert calls.exists(), result.stderr
+    lines = calls.read_text().splitlines()
+    assert " stop " in f" {lines[0]} "
+    assert " up -d" in lines[-1]

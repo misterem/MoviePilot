@@ -6,7 +6,8 @@
 source "$(dirname "$0")/lib.sh"
 check=false
 if [[ "${1:-}" == "--check" ]]; then check=true; shift; fi
-key=${1:-$(latest_backup)}
+key=${1:-}
+[[ -n "$key" ]] || key=$(latest_backup)
 [[ -n "$key" ]] || { log "No backup in s3://$BUCKET/backups/"; exit 1; }
 
 tmp_dir="$DATA_DIR/tmp"
@@ -48,6 +49,8 @@ if $check; then
 fi
 
 app_services stop
+# Whatever happens, the services start again: a failed restore leaves the old data in place
+# (one transaction), and a stopped site helps nobody.
+trap 'rm -f "$file"; app_services up -d --wait || log "Could not start the services again"' EXIT
 restore_into "$DB"
-app_services up -d --wait
 log "Restored $key"
