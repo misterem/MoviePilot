@@ -35,7 +35,7 @@ build() {  # name, then docker build arguments
 for service in users-ratings catalog recommender ai; do
   build "$service" -f services/Dockerfile --build-arg "SERVICE=$service" .
 done
-build web web
+build web --build-arg "VERSION=$version" web
 build omdb-enricher -f jobs/omdb-enricher/Dockerfile.lambda .
 
 staging=$(mktemp -d)
