@@ -1,0 +1,207 @@
+"""The EC2 backup and restore scripts against a real Postgres (set up like compose's) and a fake S3
+(moto). Needs Docker and the AWS CLI."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import boto3
+import pytest
+from moto.server import ThreadedMotoServer
+from testcontainers.community.postgres import PostgresContainer
+
+ROOT = Path(__file__).parents[2]
+SCRIPTS = ROOT / "infra/aws/ec2"
+BUCKET = "moviepilot-test"
+
+pytestmark = pytest.mark.skipif(shutil.which("aws") is None, reason="needs the AWS CLI")
+
+
+@pytest.fixture(scope="module")
+def s3_url():
+    server = ThreadedMotoServer(port=0)
+    server.start()
+    host, port = server.get_host_and_port()
+    yield f"http://{host}:{port}"
+    server.stop()
+
+
+@pytest.fixture(scope="module")
+def database():
+    container = (
+        PostgresContainer(
+            "pgvector/pgvector:pg18", username="postgres", dbname="moviepilot", password="test"
+        )
+        .with_volume_mapping(
+            str(ROOT / "infra/postgres/init.sh"), "/docker-entrypoint-initdb.d/init.sh", "ro"
+        )
+        .with_env("USERS_RATINGS_DB_PASSWORD", "test")
+        .with_env("CATALOG_DB_PASSWORD", "test")
+        .with_env("RECOMMENDER_DB_PASSWORD", "test")
+        .with_env("AI_DB_PASSWORD", "test")
+    )
+    with container:
+        yield container
+
+
+@pytest.fixture
+def env(s3_url, database, tmp_path):
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=s3_url,
+        region_name="us-east-1",
+        aws_access_key_id="test",
+        aws_secret_access_key="test",
+    )
+    s3.create_bucket(Bucket=BUCKET)
+    yield {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "MOVIEPILOT_CONFIG": "/nonexistent",
+        "BUCKET": BUCKET,
+        "AWS_REGION": "us-east-1",
+        "AWS_ENDPOINT_URL": s3_url,
+        "AWS_ACCESS_KEY_ID": "test",
+        "AWS_SECRET_ACCESS_KEY": "test",
+        "PG_CONTAINER": database.get_wrapped_container().name,
+        "DATA_DIR": str(tmp_path),
+    }
+    for item in s3.list_objects_v2(Bucket=BUCKET).get("Contents", []):
+        s3.delete_object(Bucket=BUCKET, Key=item["Key"])
+
+
+def script(name, env, *args, check=True):
+    result = subprocess.run([SCRIPTS / name, *args], env=env, capture_output=True, text=True)
+    if check and result.returncode:
+        pytest.fail(f"{name} failed:\n{result.stderr}")
+    return result
+
+
+def sql(env, user, query):
+    return subprocess.run(
+        [
+            "docker",
+            "exec",
+            "-i",
+            env["PG_CONTAINER"],
+            "psql",
+            "-U",
+            user,
+            "-d",
+            "moviepilot",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-Atc",
+            query,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+def backups(env):
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=env["AWS_ENDPOINT_URL"],
+        region_name="us-east-1",
+        aws_access_key_id="test",
+        aws_secret_access_key="test",
+    )
+    return sorted(o["Key"] for o in s3.list_objects_v2(Bucket=BUCKET).get("Contents", []))
+
+
+def test_a_backup_brings_back_tables_rows_vectors_and_permissions(env):
+    sql(
+        env,
+        "catalog",
+        "DROP TABLE IF EXISTS movies; "
+        "CREATE TABLE movies (tmdb_id int PRIMARY KEY, title text, embedding vector(2)); "
+        "INSERT INTO movies VALUES (1, 'Arrival', '[1,2]'), (2, 'Heat', '[3,4]')",
+    )
+
+    key = script("backup.sh", env, "test").stdout.strip()
+    assert key.startswith("backups/") and key.endswith("-test.dump")
+    assert backups(env) == [key]
+
+    sql(env, "catalog", "DELETE FROM movies; INSERT INTO movies VALUES (3, 'Later', '[0,0]')")
+    script("restore.sh", env)
+
+    # Owned by the service's role again, so the service can still read and write it.
+    assert sql(env, "catalog", "SELECT string_agg(title, ',' ORDER BY tmdb_id) FROM movies") == (
+        "Arrival,Heat"
+    )
+    assert sql(env, "catalog", "SELECT embedding FROM movies WHERE tmdb_id = 1") == "[1,2]"
+    assert sql(env, "postgres", "SELECT tableowner FROM pg_tables WHERE tablename = 'movies'") == (
+        "catalog"
+    )
+    # Other services' roles still cannot read it.
+    with pytest.raises(subprocess.CalledProcessError):
+        sql(env, "recommender", "SELECT * FROM catalog.movies")
+
+
+def test_the_check_restores_into_a_scratch_database_and_leaves_the_live_one(env):
+    sql(
+        env,
+        "catalog",
+        "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int); "
+        "INSERT INTO movies VALUES (1), (2)",
+    )
+    script("backup.sh", env, "test")
+
+    result = script("restore.sh", env, "--check")
+    assert "catalog.movies 2" in result.stdout
+    assert "Check passed" in result.stderr
+    assert (
+        sql(env, "postgres", "SELECT count(*) FROM pg_database WHERE datname = 'restore_check'")
+        == "0"
+    )
+
+
+def test_the_newest_backup_is_restored_unless_one_is_named(env):
+    sql(env, "catalog", "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int)")
+    sql(env, "catalog", "INSERT INTO movies VALUES (1)")
+    first = script("backup.sh", env, "a").stdout.strip()
+    sql(env, "catalog", "INSERT INTO movies VALUES (2)")
+    script("backup.sh", env, "z")  # keys start with the UTC time; equal seconds sort by reason
+
+    script("restore.sh", env)
+    assert sql(env, "catalog", "SELECT count(*) FROM movies") == "2"
+    script("restore.sh", env, first)
+    assert sql(env, "catalog", "SELECT count(*) FROM movies") == "1"
+
+
+def test_a_failed_dump_uploads_nothing(env):
+    broken = {**env, "PG_CONTAINER": "no-such-container"}
+    result = script("backup.sh", broken, "test", check=False)
+    assert result.returncode != 0
+    assert backups(env) == []
+
+
+def test_restore_without_any_backup_fails_and_says_so(env):
+    result = script("restore.sh", env, check=False)
+    assert result.returncode != 0
+    assert "No backup" in result.stderr
+
+
+def test_boot_sees_a_database_without_movies_as_empty(env):
+    def empty():
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                f'source {SCRIPTS}/lib.sh && pg psql -U postgres -d moviepilot -Atc "$EMPTY_DB"',
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    sql(env, "catalog", "DROP TABLE IF EXISTS movies")
+    assert empty() == "t"
+    sql(env, "catalog", "CREATE TABLE movies (tmdb_id int)")
+    assert empty() == "t"
+    sql(env, "catalog", "INSERT INTO movies VALUES (1)")
+    assert empty() == "f"

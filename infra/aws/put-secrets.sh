@@ -1,0 +1,39 @@
+#!/bin/bash
+# Run once, by hand, with your AWS credentials: creates the SSM parameters the site reads at boot
+# (/moviepilot/*). Passwords and secrets are generated; you are asked for the rest, without echo.
+# Existing parameters are left alone, so it is safe to run again; --replace NAME asks again for one.
+set -euo pipefail
+export AWS_REGION=${AWS_REGION:-us-east-1}
+replace=${2:-}
+[[ "${1:-}" == "--replace" ]] || replace=""
+
+exists() {
+  [[ "$1" != "$replace" ]] && aws ssm get-parameter --name "/moviepilot/$1" >/dev/null 2>&1
+}
+
+put() {  # name, type; the value comes on stdin so it never shows in the process list
+  python3 -c 'import json, sys; print(json.dumps({"Name": "/moviepilot/" + sys.argv[1],
+    "Type": sys.argv[2], "Value": sys.stdin.read().rstrip("\n"), "Overwrite": True}))' "$1" "$2" \
+    | aws ssm put-parameter --cli-input-json file:///dev/stdin >/dev/null
+  echo "  set /moviepilot/$1"
+}
+
+# Random hex: safe inside DATABASE_URL and the .env file.
+for name in POSTGRES_PASSWORD USERS_RATINGS_DB_PASSWORD CATALOG_DB_PASSWORD \
+  RECOMMENDER_DB_PASSWORD AI_DB_PASSWORD JWT_SECRET INTERNAL_SECRET ENRICHER_SECRET; do
+  if exists "$name"; then echo "  kept /moviepilot/$name"; else openssl rand -hex 32 | put "$name" SecureString; fi
+done
+
+ask() {  # name, type, prompt
+  if exists "$1"; then echo "  kept /moviepilot/$1"; return; fi
+  local value
+  read -rsp "$3: " value; echo
+  if [[ -z "$value" ]]; then echo "  skipped $1 (empty)"; return; fi
+  printf '%s' "$value" | put "$1" "$2"
+}
+ask SITE_ADDRESS String "The site's domain, e.g. movies.example.com (no https://)"
+ask GOOGLE_CLIENT_ID String "Google OAuth client ID"
+ask TMDB_API_KEY SecureString "TMDB API key (v3)"
+ask OMDB_API_KEY SecureString "OMDB API key"
+ask AWS_BEARER_TOKEN_BEDROCK SecureString "Bedrock API key (empty to skip; only the embed job uses it)"
+echo "Done. The instance reads these at its next boot or deploy."

@@ -1,5 +1,8 @@
 name: moviepilot
 
+# Images are named so production can pull them from ECR (IMAGE_PREFIX, IMAGE_TAG); locally they
+# are built. infra/aws/compose.prod.yaml adds what production changes.
+
 x-service: &service
   restart: unless-stopped
   depends_on:
@@ -34,6 +37,7 @@ services:
       retries: 10
 
   users-ratings:
+    image: ${IMAGE_PREFIX:-moviepilot}/users-ratings:${IMAGE_TAG:-latest}
     <<: *service
     build:
       context: .
@@ -49,6 +53,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
 
   catalog:
+    image: ${IMAGE_PREFIX:-moviepilot}/catalog:${IMAGE_TAG:-latest}
     <<: *service
     build:
       context: .
@@ -61,6 +66,7 @@ services:
 
   # Jobs do not start with the rest. Run one with: docker compose run --rm <name>
   seed:
+    image: ${IMAGE_PREFIX:-moviepilot}/catalog:${IMAGE_TAG:-latest}
     profiles: [jobs]
     build:
       context: .
@@ -91,6 +97,7 @@ services:
       OMDB_API_KEY: ${OMDB_API_KEY:-}
 
   recommender:
+    image: ${IMAGE_PREFIX:-moviepilot}/recommender:${IMAGE_TAG:-latest}
     <<: *service
     build:
       context: .
@@ -104,6 +111,7 @@ services:
 
   # Embeds every catalog movie through Bedrock. The only part that needs AWS credentials.
   embed:
+    image: ${IMAGE_PREFIX:-moviepilot}/recommender:${IMAGE_TAG:-latest}
     profiles: [jobs]
     build:
       context: .
@@ -130,6 +138,7 @@ services:
       - ${HOME}/.aws:/home/app/.aws:ro
 
   ai:
+    image: ${IMAGE_PREFIX:-moviepilot}/ai:${IMAGE_TAG:-latest}
     <<: *service
     build:
       context: .
@@ -140,6 +149,7 @@ services:
       DATABASE_URL: postgresql+psycopg://ai:${AI_DB_PASSWORD:?}@postgres:5432/moviepilot
 
   web:
+    image: ${IMAGE_PREFIX:-moviepilot}/web:${IMAGE_TAG:-latest}
     build: web
     restart: unless-stopped
     ports:

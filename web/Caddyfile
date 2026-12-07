@@ -1,5 +1,11 @@
 # One origin for the browser: the React build, plus each service under /api/<service>.
-:80 {
+# Locally plain http on :80. In production SITE_ADDRESS is the domain, and Caddy gets and renews
+# its HTTPS certificate.
+{$SITE_ADDRESS::80} {
+	# Only users-ratings calls this (directly, not through Caddy). It also checks a shared secret.
+	handle /api/recommender/profiles/* {
+		error 404
+	}
 	handle_path /api/users-ratings/* {
 		reverse_proxy users-ratings:8000
 	}
