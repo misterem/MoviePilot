@@ -23,11 +23,14 @@
 | Lists stored before the change | Rebuilt when the recommender starts, for any user missing a method | Waiting for the user's next rating |
 | Where the choice is kept | The browser (localStorage) | An account setting (needs a users-ratings change) |
 | Default | Predicted rating | Similarity |
+| A list missing for a method | 503 "not ready", so the page offers to try again | An empty list (the page would say every movie is rated) |
+
+**Known limit:** a user whose ratings are all the same, e.g. all 5 stars, is predicted that rating for every movie, so every predicted match is the same. The similarity list still ranks them. Recommender v2 learns from other users' ratings too.
 
 ## Steps
-1. `taste.predicted_stars` and the new `match_percentages`, tests first.
+1. `taste.predicted_stars` and `predicted_percentages`, tests first.
 2. Recompute uses them; rank by prediction; vectors cached in memory.
-3. Spec (match % definition), contract unchanged.
+3. Spec (match % definition).
 4. Run locally: the user's list before and after.
 5. Both methods stored; `method` on the API and contract; rebuild at start.
 6. The toggle on "For you"; the movie page follows it.

@@ -80,17 +80,19 @@ flowchart LR
 |---|---|---|
 | **users-ratings** | Google sign-in, our JWT, ratings, watchlist, "haven't seen" answers; asks the recommender to recompute after each rating | `users`, `ratings`, `watchlist`, `not_seen` |
 | **catalog** | Movie search/details from its own tables; a seed command fetches and refreshes TMDB data; hands out OMDB calls within the daily limit and stores the scores | `movies`, `omdb_usage`, `movie_chunks`; TMDB client |
-| **recommender** | Movie embeddings (embed job), taste profile, match %, ranked recommendations and the rate feed. **Same API across model versions** | `movie_vectors`, `taste_profiles`, `recommendations`; model artifact in S3 |
+| **recommender** | Movie embeddings (embed job), taste profile, match %, ranked recommendations and the rate feed. **One API for every method and model version** | `movie_vectors`, `taste_profiles`, `recommendations`; model artifact in S3 |
 | **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Bedrock client |
 
 Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`. Because Caddy forwards every path, calls between services and from jobs carry a shared secret (`INTERNAL_SECRET`, `ENRICHER_SECRET`), and a user's own data is only under `/me`, taken from the session cookie.
 
-**Recommender versions (swap without API change):**
+**Recommender versions (a new one is a new `?method=` value; existing calls do not change):**
 - **v1 content-based:** one embedding per movie (Titan Text Embeddings V2, 1,024 numbers, from year, genres, director, the first 5 cast members and the overview; the title is left out because Titan matches on its words), made once by the embed job (`docker compose run --rm embed`), which reads movies from catalog's API and skips movies whose text has not changed. Vectors are centered (the catalog mean subtracted). Profile = Σ (stars − 3) × vector / Σ |stars − 3|. Two methods, each with its own list and match %, chosen with `?method=`:
   - **predicted** (default): predicted stars scaled to 1–99 (5 ★ → 99, 3 ★ → 50): the stars of the 10 rated movies most like it, averaged by similarity and pulled towards the user's average when they are only a little alike; a rated movie is predicted from the others. Sorted by predicted stars, then by similarity to the profile.
   - **similarity**: the movie's rank in the catalog by cosine similarity to the profile, scaled to 1–99 (90 % = more alike than about 90 % of the catalog). Sorted by that similarity.
 
-  Recomputed on every rating change, storing both methods' match for every movie. Lists missing a method (stored before it existed) are rebuilt when the recommender starts. v2 adds a third method.
+  Known limit of predicted: a user whose ratings are all the same (e.g. all 5 ★) gets that rating, so the same %, for every movie; similarity still ranks them.
+
+  Recomputed on every rating change, storing both methods' match for every movie. A method with no stored list answers 503 `profile_not_ready`, not an empty list. Lists missing a method (stored before it existed) are rebuilt when the recommender starts. v2 adds a third method.
 - **v2 collaborative:** matrix factorization trained offline on **MovieLens 32M** (has TMDB IDs). A new user is folded in from their ratings → predicted stars → match %.
 
 **AI features:**
