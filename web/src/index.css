@@ -597,6 +597,10 @@ h2 {
   font-weight: 600;
 }
 
+.method-about {
+  margin-top: 0.5rem;
+}
+
 .match-hint {
   margin: 0;
 }

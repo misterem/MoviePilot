@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useAccount } from "../account/AccountProvider";
 import { RATINGS_FOR_A_LIST } from "../account/types";
 import { useApi } from "../api";
+import { useMatchMethod } from "./method";
 import { RECOMMENDER, type Match } from "./types";
 
 /** The match % as a yellow ticket stub: personal, like the user's stars. */
@@ -31,8 +32,10 @@ export function MovieMatch({ tmdbId }: { tmdbId: number }) {
   return <LoadedMatch key={`${rated}-${stars}`} userId={user.id} tmdbId={tmdbId} />;
 }
 
+/** By the method picked on "For you". */
 function LoadedMatch({ userId, tmdbId }: { userId: number; tmdbId: number }) {
-  const { data } = useApi<Match>(`${RECOMMENDER}/${userId}/movies/${tmdbId}`);
+  const [method] = useMatchMethod();
+  const { data } = useApi<Match>(`${RECOMMENDER}/${userId}/movies/${tmdbId}?method=${method}`);
   if (!data) return null;
   return (
     <div className="match-row">

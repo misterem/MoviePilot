@@ -31,7 +31,7 @@ function movie(tmdb_id: number, title: string): MovieDetail {
 const MOVIES = [movie(1, "Arrival"), movie(2, "Her"), movie(3, "Moon")];
 
 type Answer = unknown | number | ((url: URL, body: unknown) => unknown);
-let requests: { method: string; path: string; body: unknown }[];
+let requests: { method: string; path: string; search: string; body: unknown }[];
 let answers: Record<string, Answer>;
 let mine: MyMoviesResult;
 let session: boolean;
@@ -42,6 +42,7 @@ function summary({ tmdb_id, title, year, poster_path, imdb_rating }: MovieDetail
 }
 
 beforeEach(() => {
+  localStorage.clear();
   requests = [];
   mine = { ratings: [], watchlist: [], not_seen: [] };
   session = true;
@@ -79,7 +80,7 @@ beforeEach(() => {
     const url = new URL(path, "http://localhost");
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(init.body as string) : undefined;
-    requests.push({ method, path: url.pathname, body });
+    requests.push({ method, path: url.pathname, search: url.search, body });
     let answer = answers[`${method} ${url.pathname}`] ?? 404;
     if (typeof answer === "function") answer = answer(url, body);
     if (answer instanceof Promise) return answer; // Never settles: still loading.
@@ -313,7 +314,8 @@ function rated(count: number) {
 
 function list(...items: [number, number][]) {
   return {
-    items: items.map(([tmdb_id, match_pct]) => ({ tmdb_id, match_pct })),
+    items: items.map(([tmdb_id, match_pct]) => ({ tmdb_id, match_pct, method: "predicted" })),
+    method: "predicted",
     rating_count: 10,
     model_version: "v1-content",
     computed_at: "2026-12-06T10:00:00Z",
@@ -352,6 +354,34 @@ test("for you shows the best match large, then the rest with their match", async
   const arrival = screen.getByRole("link", { name: /Arrival/ });
   expect(within(arrival).getByRole("img", { name: "91% match" })).toBeTruthy();
   expect(screen.getByRole("link", { name: /Her/ })).toBeTruthy();
+});
+
+test("for you switches between the predicted and the similarity list, and remembers", async () => {
+  rated(10);
+  answers[REC_LIST] = (url: URL) =>
+    url.searchParams.get("method") === "similarity" ? list([2, 99], [1, 98]) : list([3, 87]);
+  renderAt("/");
+  const methods = await screen.findByRole("group", { name: "Match by" });
+  const predicted = within(methods).getByRole("button", { name: "Predicted rating" });
+  expect(predicted.getAttribute("aria-pressed")).toBe("true");
+  expect(await screen.findByRole("article", { name: "Moon" })).toBeTruthy();
+
+  fireEvent.click(within(methods).getByRole("button", { name: "Similarity" }));
+  const top = await screen.findByRole("article", { name: "Her" });
+  expect(within(top).getByRole("img", { name: "99% match" })).toBeTruthy();
+  expect(screen.queryByRole("article", { name: "Moon" })).toBeNull();
+  const asked = sent("GET", REC).map((r) => new URLSearchParams(r.search).get("method"));
+  expect(asked).toEqual(["predicted", "similarity"]);
+
+  // Remembered on the next visit, and the movie page follows it.
+  cleanup();
+  renderAt("/");
+  expect(await screen.findByRole("article", { name: "Her" })).toBeTruthy();
+  cleanup();
+  answers[`GET ${REC}/movies/1`] = { tmdb_id: 1, match_pct: 98, method: "similarity" };
+  renderAt("/movies/1");
+  expect(await screen.findByRole("img", { name: "98% match" })).toBeTruthy();
+  expect(sent("GET", `${REC}/movies/1`).at(-1)?.search).toBe("?method=similarity");
 });
 
 test("for you leaves out a movie rated since the list was made", async () => {
@@ -399,7 +429,7 @@ test("for you when the recommender has not heard of the 10th rating yet", async 
 
 test("the movie page shows the match from 10 ratings", async () => {
   rated(10);
-  answers[`GET ${REC}/movies/1`] = { tmdb_id: 1, match_pct: 87 };
+  answers[`GET ${REC}/movies/1`] = { tmdb_id: 1, match_pct: 87, method: "predicted" };
   renderAt("/movies/1");
   expect(await screen.findByRole("img", { name: "87% match" })).toBeTruthy();
   expect(screen.getByText("your match")).toBeTruthy();
