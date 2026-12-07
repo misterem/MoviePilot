@@ -393,13 +393,14 @@ h2 {
 }
 
 /* Stars: only the user's own stars are yellow. */
-/* No gap between stars: crossing a gap would end the hover preview and make the stars blink. */
+/* No gap between stars: crossing a gap would end the hover preview and make the stars blink.
+   One row always: on a narrow screen each star shrinks to a fifth of the row. */
 .stars {
   display: flex;
-  flex-wrap: wrap;
 }
 
 .star {
+  min-width: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -408,12 +409,7 @@ h2 {
   cursor: pointer;
 }
 
-.star:hover {
-  color: var(--text);
-}
-
-.star-on,
-.star-on:hover {
+.star-on {
   color: var(--bulb);
 }
 
@@ -422,19 +418,37 @@ h2 {
 }
 
 /* Preview: the star under the pointer (or keyboard focus) and the ones before it fill in, so the
-   user sees the rating they are about to give. Off while a rating is being saved. */
-.stars:not(:has([aria-disabled="true"])):has(.star:is(:hover, :focus-visible)) .star {
+   user sees the rating they are about to give. Off while a rating is being saved. Only where a
+   pointer can hover: on a phone a tap leaves a "sticky" hover behind, so the tapped stars are
+   shown by Stars itself while the rating is saved. */
+.stars:not(:has([aria-disabled="true"])):has(.star:focus-visible) .star {
   color: var(--bulb);
 }
 
-.stars:not(:has([aria-disabled="true"])):has(.star:is(:hover, :focus-visible))
-  .star:is(:hover, :focus-visible)
-  ~ .star {
+.stars:not(:has([aria-disabled="true"])):has(.star:focus-visible) .star:focus-visible ~ .star {
   color: var(--line);
 }
 
+@media (hover: hover) {
+  .star:hover {
+    color: var(--text);
+  }
+
+  .star-on:hover {
+    color: var(--bulb);
+  }
+
+  .stars:not(:has([aria-disabled="true"])):has(.star:hover) .star {
+    color: var(--bulb);
+  }
+
+  .stars:not(:has([aria-disabled="true"])):has(.star:hover) .star:hover ~ .star {
+    color: var(--line);
+  }
+}
+
 .stars-small .star {
-  width: 3.25rem;
+  flex: 0 1 3.25rem;
   height: 3rem;
   font-size: 2.125rem;
 }
@@ -442,7 +456,7 @@ h2 {
 /* The box is drawn inside the button, so the space between boxes still belongs to a star. */
 .stars-large .star {
   position: relative;
-  width: 4.75rem;
+  flex: 0 1 4.75rem;
   height: 4.25rem;
   font-size: 2.25rem;
 }
@@ -650,30 +664,27 @@ h2 {
   margin-top: 2rem;
 }
 
-/* Phone: the navigation moves to the bottom, within reach of the thumb. */
+/* Phone: the navigation gets its own row under the wordmark and the account, across the width. */
 @media (max-width: 40rem) {
   .page {
-    padding: 0 1.25rem 4rem;
+    padding: 0 1.25rem;
   }
 
   header {
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
     padding: 1rem 0 0;
   }
 
   nav {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 1;
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: space-between;
     gap: 0;
-    background: var(--raised);
   }
 
   nav a {
-    flex: 1;
-    padding: 1rem 0;
-    border-bottom: 0;
-    border-top: 3px solid transparent;
-    text-align: center;
+    padding: 0.625rem 0.25rem;
   }
 
   .chips {
