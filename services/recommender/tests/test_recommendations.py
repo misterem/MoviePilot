@@ -3,11 +3,12 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from recommender.models import DIMENSIONS, MovieVector, TasteProfile
-from recommender.taste import predicted_stars
+from recommender.models import DIMENSIONS, MovieVector, Recommendation, TasteProfile
+from recommender.profiles import recompute_missing
+from recommender.taste import predicted_stars, taste_vector
 
 
 def axis(index: int, other: int | None = None, weight: float = 0.0) -> np.ndarray:
@@ -101,9 +102,11 @@ def test_any_movie_has_a_match_rated_or_not(catalog, recompute, as_user):
     dana = as_user(DANA)
     liked = dana.get(f"/recommendations/{DANA}/movies/100").json()
     disliked = dana.get(f"/recommendations/{DANA}/movies/300").json()
-    unseen_scifi = dana.get(f"/recommendations/{DANA}/movies/111").json()
     assert liked["tmdb_id"] == 100
+    assert liked["method"] == "predicted"
     assert liked["match_pct"] > 80 > 20 > disliked["match_pct"]
+    unseen_scifi = dana.get(f"/recommendations/{DANA}/movies/111?method=similarity").json()
+    assert unseen_scifi["method"] == "similarity"
     # The 12 science fiction movies take the top third of 36: 68 % or more.
     assert unseen_scifi["match_pct"] >= 68
 
@@ -117,10 +120,11 @@ def test_a_movie_without_an_embedding_has_no_match(catalog, recompute, as_user):
 def test_a_new_rating_changes_the_list(catalog, recompute, as_user):
     recompute(DANA, loves_scifi_hates_horror())
     dana = as_user(DANA)
-    before = dana.get(f"/recommendations/{DANA}/movies/211").json()["match_pct"]
+    path = f"/recommendations/{DANA}/movies/211?method=similarity"
+    before = dana.get(path).json()["match_pct"]
     # More romance at 5 stars than science fiction: romance moves to the top.
     recompute(DANA, loves_scifi_hates_horror() | {m: 5 for m in list(ROMANCE)[:7]})
-    after = dana.get(f"/recommendations/{DANA}/movies/211").json()["match_pct"]
+    after = dana.get(path).json()["match_pct"]
     # Of 36 movies, the 12 romance ones were in the middle third and now take the top third.
     assert before < 67 < after
 
@@ -172,7 +176,10 @@ def test_before_the_embed_job_has_run(recompute, as_user):
         assert_problem(dana.get(f"/recommendations/{DANA}{path}"), 503, "embeddings_missing")
 
 
-def test_the_list_goes_from_the_best_predicted_rating_down(engine, add_movies, recompute, as_user):
+@pytest.fixture
+def random_catalog(engine, add_movies, recompute):
+    """300 movies pointing every which way, and Dana's 10 ratings of them. Returns the centered
+    vectors as stored (ids in order, matrix) and the ratings."""
     rng = np.random.default_rng(0)
     vectors = {}
     for tmdb_id in range(1000, 1300):
@@ -182,23 +189,91 @@ def test_the_list_goes_from_the_best_predicted_rating_down(engine, add_movies, r
     add_movies(vectors)
     ratings = {m: 5 for m in range(1000, 1005)} | {m: 1 for m in range(1005, 1010)}
     recompute(DANA, ratings)
-
     with Session(engine) as session:
         rows = session.execute(
             select(MovieVector.tmdb_id, MovieVector.centered).order_by(MovieVector.tmdb_id)
         ).all()
     ids = [tmdb_id for tmdb_id, _ in rows]
-    matrix = np.stack([centered for _, centered in rows])
+    return ids, np.stack([centered for _, centered in rows]), ratings
+
+
+def best_unrated(ids, ratings, score) -> list[int]:
+    unrated = [i for i in range(len(ids)) if ids[i] not in ratings]
+    return [ids[i] for i in sorted(unrated, key=lambda i: -score[i])][:100]
+
+
+def test_the_list_goes_from_the_best_predicted_rating_down(random_catalog, as_user):
+    ids, matrix, ratings = random_catalog
     rated = [ids.index(m) for m in ratings]
     predicted = predicted_stars(matrix @ matrix[rated].T, np.array(list(ratings.values())))
-    unrated = [i for i in range(len(ids)) if ids[i] not in ratings]
-    expected = [ids[i] for i in sorted(unrated, key=lambda i: -predicted[i])][:100]
 
     body = as_user(DANA).get(f"/recommendations/{DANA}?limit=100").json()
-    assert [item["tmdb_id"] for item in body["items"]] == expected
+    assert body["method"] == "predicted"
+    assert [item["tmdb_id"] for item in body["items"]] == best_unrated(ids, ratings, predicted)
     matches = [item["match_pct"] for item in body["items"]]
     assert matches == sorted(matches, reverse=True)
     assert matches[0] - matches[-1] > 10  # Not all 98 and 99 any more.
+
+
+def test_the_similarity_list_goes_from_the_most_like_the_profile_down(random_catalog, as_user):
+    ids, matrix, ratings = random_catalog
+    profile = taste_vector([(matrix[ids.index(m)], s) for m, s in ratings.items()])
+
+    body = as_user(DANA).get(f"/recommendations/{DANA}?limit=100&method=similarity").json()
+    assert body["method"] == "similarity"
+    assert {item["method"] for item in body["items"]} == {"similarity"}
+    expected = best_unrated(ids, ratings, matrix @ profile)
+    assert [item["tmdb_id"] for item in body["items"]] == expected
+    matches = [item["match_pct"] for item in body["items"]]
+    assert matches == sorted(matches, reverse=True)
+    # A rank in the catalog: the best 100 of 300 are all in the top 40 %.
+    assert matches[-1] >= 60
+
+
+def test_each_method_has_its_own_list_and_match(random_catalog, as_user):
+    dana = as_user(DANA)
+    lists = {
+        method: dana.get(f"/recommendations/{DANA}?limit=5&method={method}").json()["items"]
+        for method in ["predicted", "similarity"]
+    }
+    assert lists["predicted"] != lists["similarity"]
+    for method, items in lists.items():
+        top = items[0]["tmdb_id"]
+        match = dana.get(f"/recommendations/{DANA}/movies/{top}?method={method}").json()
+        assert match == items[0]
+
+
+@pytest.mark.parametrize("path", ["", "/movies/100"])
+def test_an_unknown_method_is_refused(catalog, recompute, as_user, path):
+    recompute(DANA, loves_scifi_hates_horror())
+    response = as_user(DANA).get(f"/recommendations/{DANA}{path}?method=v3")
+    assert_problem(response, 422, "validation_error")
+
+
+def methods_stored(engine, user_id: int) -> set[str]:
+    with Session(engine) as session:
+        return set(
+            session.scalars(
+                select(func.distinct(Recommendation.method)).where(
+                    Recommendation.user_id == user_id
+                )
+            )
+        )
+
+
+def test_lists_missing_a_method_are_rebuilt_at_start(engine, catalog, recompute):
+    recompute(DANA, loves_scifi_hates_horror())
+    recompute(LEE, loves_scifi_hates_horror())
+    with Session(engine) as session:
+        # As stored before "predicted" existed.
+        session.execute(
+            delete(Recommendation).where(
+                Recommendation.user_id == DANA, Recommendation.method == "predicted"
+            )
+        )
+        session.commit()
+        assert recompute_missing(session) == 1  # Lee's lists are complete.
+    assert methods_stored(engine, DANA) == {"predicted", "similarity"}
 
 
 def stored_ratings(engine, user_id: int) -> dict[str, int]:

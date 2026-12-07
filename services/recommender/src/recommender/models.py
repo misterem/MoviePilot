@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal, get_args
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import DateTime, Index, Integer, SmallInteger, Text, func
@@ -8,6 +9,11 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 # Titan Text Embeddings V2 gives 256, 512 or 1,024 numbers per text; more keeps more detail.
 DIMENSIONS = 1024
 MODEL_VERSION = "v1-content"
+# Ways to score movies, each with its own list. "predicted": the stars the user would likely
+# give, from the rated movies most like the movie. "similarity": the movie's rank in the catalog
+# by likeness to the user's profile. The first is the default.
+Method = Literal["predicted", "similarity"]
+METHODS: tuple[Method, ...] = get_args(Method)
 
 
 class Base(DeclarativeBase):
@@ -53,13 +59,16 @@ class TasteProfile(Base):
 
 
 class Recommendation(Base):
-    """The user's match % for every movie with an embedding, rated ones included. Stored at each
-    recompute, so reading the list or one movie's match is a single indexed query (NFR3)."""
+    """The user's match % for every movie with an embedding, rated ones included, once per
+    method. Stored at each recompute, so reading the list or one movie's match is a single
+    indexed query (NFR3)."""
 
     __tablename__ = "recommendations"
-    __table_args__ = (Index("recommendations_by_rank", "user_id", "rank"),)
+    __table_args__ = (Index("recommendations_by_rank", "user_id", "method", "rank"),)
 
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    # One of METHODS.
+    method: Mapped[str] = mapped_column(Text, primary_key=True)
     tmdb_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     match_pct: Mapped[int] = mapped_column(SmallInteger)
     # 1 is the best match. Many movies share a match %, so the list is sorted by this.

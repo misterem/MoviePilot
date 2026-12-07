@@ -5,10 +5,12 @@ import pytest
 
 from recommender.taste import (
     center,
-    match_percentages,
-    match_ranks,
     pick_to_rate,
+    predicted_percentages,
+    predicted_ranks,
     predicted_stars,
+    similarity_percentages,
+    similarity_ranks,
     taste_vector,
 )
 
@@ -117,14 +119,38 @@ def test_only_the_nearest_neighbours_count():
 
 
 def test_match_percentage_scales_predicted_stars_from_1_to_99():
-    assert match_percentages(np.array([5.0, 3.0, 1.0, 4.0])).tolist() == [99, 50, 1, 75]
+    assert predicted_percentages(np.array([5.0, 3.0, 1.0, 4.0])).tolist() == [99, 50, 1, 75]
 
 
 def test_ranks_put_the_best_prediction_first_then_the_most_similar():
     predicted = np.array([4.0, 4.5, 4.0, 3.0])
     similarity = np.array([0.1, 0.0, 0.3, 0.9])
-    assert match_ranks(predicted, similarity).tolist() == [3, 1, 2, 4]
+    assert predicted_ranks(predicted, similarity).tolist() == [3, 1, 2, 4]
 
 
 def test_equal_predictions_and_similarities_keep_their_order():
-    assert match_ranks(np.array([4.0, 4.0]), np.array([0.2, 0.2])).tolist() == [1, 2]
+    assert predicted_ranks(np.array([4.0, 4.0]), np.array([0.2, 0.2])).tolist() == [1, 2]
+
+
+# The "similarity" method: rank in the catalog.
+
+
+def test_match_percentage_is_the_rank_in_the_catalog_from_1_to_99():
+    similarities = np.array([0.1, 0.9, -0.5, 0.4, 0.2])
+    assert similarity_percentages(similarities).tolist() == [26, 99, 1, 75, 50]
+
+
+def test_a_catalog_of_one_movie_is_a_full_match():
+    assert similarity_percentages(np.array([0.3])).tolist() == [99]
+
+
+def test_ranks_put_the_most_similar_first():
+    assert similarity_ranks(np.array([0.1, 0.9, -0.5, 0.4])).tolist() == [3, 1, 4, 2]
+
+
+def test_equal_similarities_get_ranks_and_percentages_in_the_same_order():
+    similarities = np.array([0.5, 0.2, 0.5, 0.5, 0.2])
+    ranks = similarity_ranks(similarities)
+    percentages = similarity_percentages(similarities)
+    by_rank = [int(percentages[i]) for i in np.argsort(ranks)]
+    assert by_rank == sorted(by_rank, reverse=True)

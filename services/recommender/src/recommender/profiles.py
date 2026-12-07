@@ -1,22 +1,31 @@
-"""Builds a user's taste profile from all their ratings and stores the match % for every movie.
+"""Builds a user's taste profile from all their ratings and stores the match % for every movie,
+once per method.
 
 users-ratings calls this after each rating change, with all ratings, so a missed call is made up
 by the next one. The embed job calls `recompute_all` after new embeddings.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Annotated
 
 import numpy as np
 from fastapi import APIRouter, Depends, Request
 from pydantic import AwareDatetime, BaseModel, Field, StrictInt
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
 from .auth import MAX_ID, UserId, require_internal_secret
-from .models import MODEL_VERSION, Recommendation, TasteProfile
-from .taste import match_percentages, match_ranks, predicted_stars, taste_vector
+from .models import METHODS, MODEL_VERSION, Recommendation, TasteProfile
+from .taste import (
+    predicted_percentages,
+    predicted_ranks,
+    predicted_stars,
+    similarity_percentages,
+    similarity_ranks,
+    taste_vector,
+)
 from .vectors import catalog_vectors
 
 router = APIRouter(tags=["profiles"], dependencies=[Depends(require_internal_secret)])
@@ -44,8 +53,8 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 @router.post("/profiles/{user_id}/recompute", status_code=204)
 def recompute_profile(user_id: UserId, body: AllRatings, session: SessionDep) -> None:
-    """Replaces the user's ratings and profile, and stores a new match % for every movie.
-    Ratings older than the ones already stored are ignored (still 204)."""
+    """Replaces the user's ratings and profile, and stores a new match % for every movie, once
+    per method. Ratings older than the ones already stored are ignored (still 204)."""
     recompute(session, user_id, {r.tmdb_id: r.stars for r in body.ratings}, body.as_of)
     session.commit()
 
@@ -81,34 +90,46 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int], as_of: da
     session.execute(delete(Recommendation).where(Recommendation.user_id == user_id))
     if profile is None:
         return True
-    # Cosine similarity of every movie to each rated movie (vectors have length 1).
+    # "similarity": how alike each movie is to the profile, as a rank in the catalog.
+    to_profile = vectors @ profile
+    # "predicted": stars predicted from the rated movies most like it. Cosine similarity of
+    # every movie to each rated movie (vectors have length 1).
     similarity = vectors @ vectors[rows].T
     # A rated movie is predicted from the other rated movies, not from its own rating.
     similarity[rows, np.arange(len(rows))] = 0
     predicted = predicted_stars(similarity, stars)
-    percentages = match_percentages(predicted)
-    ranks = match_ranks(predicted, vectors @ profile)
+    lists = {
+        "predicted": (predicted_percentages(predicted), predicted_ranks(predicted, to_profile)),
+        "similarity": (similarity_percentages(to_profile), similarity_ranks(to_profile)),
+    }
+    assert tuple(lists) == METHODS
     now = datetime.now(UTC)
     session.execute(
         insert(Recommendation),
         [
             {
                 "user_id": user_id,
+                "method": method,
                 "tmdb_id": tmdb_id,
                 "match_pct": int(pct),
                 "rank": int(rank),
                 "model_version": MODEL_VERSION,
                 "computed_at": now,
             }
+            for method, (percentages, ranks) in lists.items()
             for tmdb_id, pct, rank in zip(ids.tolist(), percentages, ranks, strict=True)
         ],
     )
     return True
 
 
-def recompute_all(session: Session) -> int:
-    """Rebuilds every stored profile, e.g. after the embed job. Returns how many."""
-    user_ids = session.scalars(select(TasteProfile.user_id).order_by(TasteProfile.user_id)).all()
+def recompute_all(session: Session, user_ids: Sequence[int] | None = None) -> int:
+    """Rebuilds every stored profile, or the given ones, e.g. after the embed job. Returns how
+    many."""
+    if user_ids is None:
+        user_ids = session.scalars(
+            select(TasteProfile.user_id).order_by(TasteProfile.user_id)
+        ).all()
     for user_id in user_ids:
         # Read again, locked: the user may have rated a movie since the list was read.
         ratings, as_of = session.execute(
@@ -119,3 +140,19 @@ def recompute_all(session: Session) -> int:
         recompute(session, user_id, {int(m): s for m, s in ratings.items()}, as_of)
         session.commit()
     return len(user_ids)
+
+
+def recompute_missing(session: Session) -> int:
+    """Rebuilds the profiles whose stored lists lack a method, e.g. lists stored before that
+    method existed. The recommender runs this when it starts. Returns how many."""
+    complete = (
+        select(Recommendation.user_id)
+        .group_by(Recommendation.user_id)
+        .having(func.count(func.distinct(Recommendation.method)) == len(METHODS))
+    )
+    user_ids = session.scalars(
+        select(TasteProfile.user_id).where(
+            TasteProfile.vector.is_not(None), TasteProfile.user_id.not_in(complete)
+        )
+    ).all()
+    return recompute_all(session, user_ids)

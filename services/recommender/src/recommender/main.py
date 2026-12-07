@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from moviepilot_common import Settings, create_base_app, make_engine
 
 from . import profiles, recommendations
+from .profiles import recompute_missing
 from .users_ratings import UsersRatingsClient
 from .vectors import catalog_vectors
 
@@ -32,15 +33,19 @@ def create_app() -> FastAPI:
     )
     app.state.settings = settings
     app.state.users_ratings = UsersRatingsClient(settings.users_ratings_url)
-    # Loading the movie vectors takes about a second; do it now rather than in the first
-    # recompute, which users-ratings waits at most a second for.
-    threading.Thread(target=_load_vectors, args=(app.state.engine,), daemon=True).start()
+    threading.Thread(target=_start_up, args=(app.state.engine,), daemon=True).start()
     return app
 
 
-def _load_vectors(engine: Engine) -> None:
+def _start_up(engine: Engine) -> None:
+    """In the background, so the service answers meanwhile."""
     try:
         with Session(engine) as session:
+            # Takes about a second; done now rather than in the first recompute, which
+            # users-ratings waits at most a second for.
             catalog_vectors(session)
-    except Exception as error:  # Only a head start: the first recompute loads them anyway.
-        logger.info("movie vectors not loaded at start: %s", type(error).__name__)
+            # Lists stored before a method existed get it.
+            if rebuilt := recompute_missing(session):
+                logger.info("rebuilt %d lists missing a method", rebuilt)
+    except Exception as error:  # Only a head start: the next recompute does both anyway.
+        logger.info("start-up work not done: %s", type(error).__name__)

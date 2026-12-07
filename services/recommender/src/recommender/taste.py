@@ -64,14 +64,34 @@ def predicted_stars(similarity: np.ndarray, stars: np.ndarray) -> np.ndarray:
     return (weights @ stars + SHRINKAGE * average) / (weights.sum(axis=1) + SHRINKAGE)
 
 
-def match_percentages(predicted: np.ndarray) -> np.ndarray:
-    """Match % from predicted stars: 5 stars is 99 %, 3 stars 50 %, 1 star 1 %."""
+def similarity_ranks(similarities: np.ndarray) -> np.ndarray:
+    """ "Similarity" method: each movie's place when sorted by similarity to the profile, 1 for
+    the most similar. Equal similarities keep their input order."""
+    ranks = np.empty(len(similarities), dtype=int)
+    ranks[np.argsort(-similarities, kind="stable")] = np.arange(1, len(similarities) + 1)
+    return ranks
+
+
+def similarity_percentages(similarities: np.ndarray) -> np.ndarray:
+    """ "Similarity" method: match % is the movie's rank among all of them by similarity to the
+    profile, scaled to 1-99. 90 % means a better match than about 90 % of the catalog. Follows
+    `similarity_ranks`, so a better rank never has a lower match %."""
+    count = len(similarities)
+    if count == 1:
+        return np.array([99])
+    beaten = count - similarity_ranks(similarities)  # 0 for the least similar
+    return np.floor(1 + 98 * beaten / (count - 1) + 0.5).astype(int)
+
+
+def predicted_percentages(predicted: np.ndarray) -> np.ndarray:
+    """ "Predicted rating" method: match % from predicted stars. 5 stars is 99 %, 3 stars 50 %,
+    1 star 1 %."""
     return np.clip(np.floor(1 + 98 * (predicted - 1) / 4 + 0.5), 1, 99).astype(int)
 
 
-def match_ranks(predicted: np.ndarray, similarity: np.ndarray) -> np.ndarray:
-    """Each movie's place in the list: 1 for the best. By predicted stars, then by similarity to
-    the profile; equal on both, the input order is kept."""
+def predicted_ranks(predicted: np.ndarray, similarity: np.ndarray) -> np.ndarray:
+    """ "Predicted rating" method: each movie's place in the list, 1 for the best. By predicted
+    stars, then by similarity to the profile; equal on both, the input order is kept."""
     order = np.lexsort((-similarity, -predicted))  # The last key sorts first; lexsort is stable.
     ranks = np.empty(len(predicted), dtype=int)
     ranks[order] = np.arange(1, len(predicted) + 1)
