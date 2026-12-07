@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
@@ -23,6 +23,16 @@ test("every page has the main navigation", () => {
   const nav = screen.getByRole("navigation");
   const links = within(nav).getAllByRole("link");
   expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask", "Rate"]);
+});
+
+test("moving to another page works when scrollTo returns a promise, as in newer browsers", async () => {
+  vi.stubGlobal("scrollTo", () => Promise.resolve());
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 503 })));
+  renderAt("/nope");
+  fireEvent.click(screen.getByRole("link", { name: "Ask" }));
+  expect(await screen.findByRole("heading", { name: "Ask" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "Status" }));
+  expect(await screen.findByRole("heading", { name: "Status" })).toBeTruthy();
 });
 
 test("an unknown path shows a not-found page", () => {

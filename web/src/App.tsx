@@ -11,7 +11,10 @@ import { StatusPage } from "./StatusPage";
 
 export function App() {
   const { pathname } = useLocation();
-  useEffect(() => window.scrollTo(0, 0), [pathname]);
+  // A block body: newer browsers return a promise from scrollTo, and React would call it as cleanup.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <AccountProvider>
