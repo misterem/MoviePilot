@@ -270,8 +270,9 @@ Resources:
             cat >/etc/systemd/system/moviepilot.service <<'EOF'
             [Unit]
             Description=MoviePilot: release files, secrets, images, restore if empty, the site
-            # At most 10 tries in an hour (e.g. S3 unreachable), then it stops trying until restarted.
-            StartLimitIntervalSec=1h
+            # At most 10 tries in 2 hours, 5 minutes apart (e.g. S3 unreachable, or the first release
+            # not uploaded yet); then it stops until restarted. A deploy also restores an empty database.
+            StartLimitIntervalSec=2h
             StartLimitBurst=10
             Requires=docker.service
             After=docker.service network-online.target
@@ -291,9 +292,8 @@ Resources:
             ExecStop=-/bin/bash /opt/moviepilot/infra/aws/ec2/backup.sh shutdown
             TimeoutStartSec=900
             TimeoutStopSec=120
-            # Retries, e.g. on the first boot before the first release is uploaded.
             Restart=on-failure
-            RestartSec=30
+            RestartSec=5min
 
             [Install]
             WantedBy=multi-user.target

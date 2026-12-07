@@ -107,7 +107,7 @@ Not in the stack: the SSM parameters (you create them with `infra/aws/put-secret
 - The Lambda with the site up reached catalog and stopped at today's limit (already used by the local job).
 
 ## After review
-- An S3 error when listing backups fails the boot (systemd tries again, at most 10 times an hour) instead of counting as "no backup", which would have started an empty site whose dumps became the newest backups. Also, a database without movies is never backed up.
+- An S3 error when listing backups fails the boot (systemd tries again every 5 minutes, at most 10 times) instead of counting as "no backup", which would have started an empty site whose dumps became the newest backups. Also, a database without movies is never backed up.
 - A restore always starts the services again, even when it fails.
 - `put-secrets.sh --replace` refuses database passwords; the README explains how to change one.
 - The instance may write only `backups/` in S3, not the release files it runs.
@@ -116,3 +116,4 @@ Not in the stack: the SSM parameters (you create them with `infra/aws/put-secret
 - Docs: what "kept" means for the data volume and how to replace the instance, the shared account as a known limit, rollback by reverting on `main`. The deploy job's actions are pinned to commits.
 - The roadmap says "In review" until the first deploy run after the merge is green.
 - Added at the user's request: the Status page shows the commit of the live release (passed into the UI build by `release.sh`), linked to it on GitHub.
+- From the re-check: a database without movies is skipped by `backup.sh` without an error, so a deploy to a new, empty site goes ahead. Deploys also run the boot's "restore if empty" step, so a new stack whose first boot gave up before the first release still gets its database.

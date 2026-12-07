@@ -7,8 +7,8 @@ reason=${1:?usage: backup.sh <reason>}
 
 # A database without movies is a new or lost one: its dump must never become the newest backup.
 if database_is_empty; then
-  log "Not backing up: the database has no movies"
-  exit 1
+  log "Skipped the backup: the database has no movies"
+  exit 0
 fi
 
 tmp_dir="$DATA_DIR/tmp"

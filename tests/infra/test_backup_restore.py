@@ -216,12 +216,57 @@ def test_an_s3_error_is_not_mistaken_for_no_backup(env):
     assert "Cannot list backups" in result.stderr
 
 
-def test_a_database_without_movies_is_not_backed_up(env):
+def test_a_database_without_movies_is_skipped_not_backed_up(env):
     sql(env, "catalog", "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int)")
-    result = script("backup.sh", env, "timer", check=False)
-    assert result.returncode != 0
+    # Not an error: a deploy to a new, empty site must still go ahead.
+    result = script("backup.sh", env, "deploy")
     assert "no movies" in result.stderr
+    assert result.stdout == ""
     assert backups(env) == []
+
+
+def restore_if_empty(env):
+    return subprocess.run(
+        ["bash", "-c", f"source {SCRIPTS}/lib.sh && restore_if_empty"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_an_empty_database_gets_the_newest_backup_on_boot_and_deploy(env):
+    sql(
+        env,
+        "catalog",
+        "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int); "
+        "INSERT INTO movies VALUES (1), (2)",
+    )
+    script("backup.sh", env, "test")
+    sql(env, "catalog", "DELETE FROM movies")
+
+    result = restore_if_empty(env)
+    assert result.returncode == 0, result.stderr
+    assert sql(env, "catalog", "SELECT count(*) FROM movies") == "2"
+
+    # A database with movies is left alone.
+    sql(env, "catalog", "DELETE FROM movies WHERE tmdb_id = 2")
+    assert restore_if_empty(env).returncode == 0
+    assert sql(env, "catalog", "SELECT count(*) FROM movies") == "1"
+
+
+def test_an_empty_database_without_any_backup_starts_empty(env):
+    sql(env, "catalog", "DROP TABLE IF EXISTS movies")
+    result = restore_if_empty(env)
+    assert result.returncode == 0, result.stderr
+    assert "starting empty" in result.stderr
+
+
+def test_an_empty_database_is_not_started_when_s3_cannot_be_asked(env):
+    sql(env, "catalog", "DROP TABLE IF EXISTS movies")
+    unreachable = {**env, "AWS_ENDPOINT_URL": "http://127.0.0.1:9", "AWS_MAX_ATTEMPTS": "1"}
+    result = restore_if_empty(unreachable)
+    assert result.returncode != 0
+    assert "Cannot list backups" in result.stderr
 
 
 def test_services_are_started_again_when_a_restore_fails(env, tmp_path):

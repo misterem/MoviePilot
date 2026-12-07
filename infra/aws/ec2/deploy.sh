@@ -6,9 +6,12 @@ source "$(dirname "$0")/lib.sh"
 
 bash "$APP_DIR/infra/aws/ec2/render-env.sh"
 
-if postgres_running; then
-  bash "$APP_DIR/infra/aws/ec2/backup.sh" deploy >/dev/null
-fi
+mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/caddy"
+compose up -d --wait postgres
+# Usually a no-op. On a new stack whose first boot gave up before the first release existed, this
+# is where the database is restored.
+restore_if_empty
+bash "$APP_DIR/infra/aws/ec2/backup.sh" deploy >/dev/null
 
 registry=${IMAGE_PREFIX%%/*}
 aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null

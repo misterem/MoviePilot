@@ -14,18 +14,8 @@ fi
 
 mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/caddy"
 compose up -d --wait postgres
-# No movies means a new data volume (or a lost database): bring back the newest backup. Asking the
-# database, not the folder, also covers services that Docker restarted before this script ran.
-if database_is_empty; then
-  # Fails (and systemd tries the boot again) if S3 cannot be asked.
-  latest=$(latest_backup)
-  if [[ -n "$latest" ]]; then
-    log "Empty database: restoring $latest"
-    bash "$APP_DIR/infra/aws/ec2/restore.sh" "$latest"
-  else
-    log "Empty database and no backup: starting empty"
-  fi
-fi
+# Asks the database, not the folder: Docker may have restarted the containers before this ran.
+restore_if_empty
 
 compose up -d --wait --wait-timeout 300 --remove-orphans
 log "Site is up"

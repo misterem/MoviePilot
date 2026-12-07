@@ -32,10 +32,6 @@ pg() {
   fi
 }
 
-postgres_running() {
-  [[ -n "${PG_CONTAINER:-}" ]] || [[ -n "$(compose ps -q --status running postgres 2>/dev/null)" ]]
-}
-
 # The services that use the database, stopped around a restore. Tests set it empty.
 APP_SERVICES=${APP_SERVICES-users-ratings catalog recommender ai}
 app_services() {
@@ -63,3 +59,19 @@ latest_backup() {
 database_is_empty() {
   [[ "$(pg psql -U postgres -d "$DB" -Atc "$EMPTY_DB")" == t ]]
 }
+
+# Boot and deploy both run this with Postgres up: a database without movies (a new data volume,
+# or a new stack whose first release came after the boot gave up) gets the newest backup. Fails if
+# S3 cannot be asked, rather than carrying on with an empty site.
+restore_if_empty() {
+  database_is_empty || return 0
+  local latest
+  latest=$(latest_backup)
+  if [[ -n "$latest" ]]; then
+    log "Empty database: restoring $latest"
+    bash "$(dirname "${BASH_SOURCE[0]}")/restore.sh" "$latest"
+  else
+    log "Empty database and no backup: starting empty"
+  fi
+}
+
