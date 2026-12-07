@@ -8,6 +8,7 @@ beforeEach(() => vi.stubGlobal("scrollTo", () => {}));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function renderAt(path: string) {
@@ -56,3 +57,21 @@ test("a service that cannot be reached is shown as down", async () => {
   renderAt("/status");
   expect(await screen.findByText("ai: down")).toBeTruthy();
 });
+
+test("the status page shows the deployed commit, linked to it on GitHub", () => {
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 200 })));
+  vi.stubEnv("VITE_VERSION", "d457e7609452");
+  renderAt("/status");
+  const link = screen.getByRole("link", { name: "d457e76" });
+  expect(link.getAttribute("href")).toBe(
+    "https://github.com/misterem/MoviePilot/commit/d457e7609452",
+  );
+});
+
+test("a build without a commit says so", () => {
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 200 })));
+  vi.stubEnv("VITE_VERSION", "");
+  renderAt("/status");
+  expect(screen.getByText("Version: local build")).toBeTruthy();
+});
+

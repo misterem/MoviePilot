@@ -3,7 +3,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+# The commit, shown on the Status page; release.sh passes it. Empty in a local build.
+ARG VERSION=
+RUN VITE_VERSION=$VERSION npm run build
 
 FROM caddy:2-alpine
 COPY Caddyfile /etc/caddy/Caddyfile

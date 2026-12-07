@@ -4,6 +4,8 @@ const SERVICES = ["users-ratings", "catalog", "recommender", "ai"] as const;
 
 type Status = "checking" | "up" | "down";
 
+const COMMITS = "https://github.com/misterem/MoviePilot/commit/";
+
 async function checkHealth(service: string): Promise<Status> {
   try {
     const response = await fetch(`/api/${service}/health`, { signal: AbortSignal.timeout(5000) });
@@ -22,7 +24,23 @@ export function StatusPage() {
           <ServiceStatus key={service} service={service} />
         ))}
       </ul>
+      <Version />
     </>
+  );
+}
+
+/** The commit this release was built from: release.sh passes it into the UI build, and every image
+ * of a release comes from the same commit. A local build has none. */
+function Version() {
+  const commit = import.meta.env.VITE_VERSION;
+  if (!commit) return <p>Version: local build</p>;
+  return (
+    <p>
+      Version:{" "}
+      <a href={COMMITS + commit} title={commit}>
+        {commit.slice(0, 7)}
+      </a>
+    </p>
   );
 }
 

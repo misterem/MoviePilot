@@ -1,0 +1,520 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  MoviePilot: one EC2 instance running docker compose (Caddy, four services, Postgres on its own
+  EBS volume), images in ECR, backups and release files in S3, and the OMDB job as an hourly
+  Lambda. The account is shared, so every name starts with moviepilot.
+
+Parameters:
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    # Amazon Linux 2023, ARM. Pinned: resolving "latest" on every stack update would replace
+    # the instance. Newer ones: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+    Default: ami-0b8bfede19f8da7aa
+  InstanceType:
+    Type: String
+    Default: t4g.small
+    AllowedValues: [t4g.small, t4g.medium]
+  AvailabilityZone:
+    Type: AWS::EC2::AvailabilityZone::Name
+    # The default VPC's only default subnet.
+    Default: us-east-1a
+  GitHubRepository:
+    Type: String
+    Default: misterem/MoviePilot
+  CreateOmdbLambda:
+    Type: String
+    # "true" only once moviepilot/omdb-enricher:latest is in ECR (infra/aws/release.sh).
+    Default: "false"
+    AllowedValues: ["true", "false"]
+
+Conditions:
+  WithLambda: !Equals [!Ref CreateOmdbLambda, "true"]
+
+Resources:
+  # ---------- Storage ----------
+  Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub moviepilot-${AWS::AccountId}
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      LifecycleConfiguration:
+        Rules:
+          - Id: old-backups
+            Status: Enabled
+            Prefix: backups/
+            ExpirationInDays: 14
+          - Id: unfinished-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: HttpsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt Bucket.Arn, !Sub "${Bucket.Arn}/*"]
+            Condition: {Bool: {aws:SecureTransport: "false"}}
+
+  # One repository per image (the Lambda's too). Each keeps its last 5 images.
+  UsersRatingsRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: moviepilot/users-ratings
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+      LifecyclePolicy: {LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'}
+      Tags: [{Key: Project, Value: moviepilot}]
+  CatalogRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: moviepilot/catalog
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+      LifecyclePolicy: {LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'}
+      Tags: [{Key: Project, Value: moviepilot}]
+  RecommenderRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: moviepilot/recommender
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+      LifecyclePolicy: {LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'}
+      Tags: [{Key: Project, Value: moviepilot}]
+  AiRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: moviepilot/ai
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+      LifecyclePolicy: {LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'}
+      Tags: [{Key: Project, Value: moviepilot}]
+  WebRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: moviepilot/web
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+      LifecyclePolicy: {LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'}
+      Tags: [{Key: Project, Value: moviepilot}]
+  OmdbEnricherRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: moviepilot/omdb-enricher
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+      LifecyclePolicy: {LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'}
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  AppLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /moviepilot/app
+      RetentionInDays: 14
+
+  # ---------- The instance ----------
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: moviepilot-web
+      GroupDescription: MoviePilot - HTTP and HTTPS only (shell access through SSM)
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: "HTTP: certificate checks, redirect to HTTPS"}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS}
+        - {IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTP/3}
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: moviepilot-ec2
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # Session Manager and Run Command (deploys), instead of SSH.
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: moviepilot-ec2
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !Sub arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/moviepilot/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Bucket.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${Bucket.Arn}/*"
+              # Writes only backups: it runs the release files as root, so it must not change them.
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${Bucket.Arn}/backups/*"
+              - Effect: Allow
+                Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/moviepilot
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/moviepilot/*
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub "${AppLogGroup.Arn}"
+              # No Bedrock: nothing on the instance calls it yet. The embed job uses the
+              # Bedrock API key from SSM.
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: moviepilot-ec2
+      Roles: [!Ref InstanceRole]
+
+  DataVolume:
+    Type: AWS::EC2::Volume
+    # Postgres and Caddy's certificates. Kept (as a snapshot) if the stack is deleted.
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      AvailabilityZone: !Ref AvailabilityZone
+      Size: 10
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - {Key: Name, Value: moviepilot-data}
+        - {Key: Project, Value: moviepilot}
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      AvailabilityZone: !Ref AvailabilityZone
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds: [!GetAtt WebSecurityGroup.GroupId]
+      MetadataOptions:
+        HttpTokens: required
+        # 1: containers cannot reach the instance's credentials.
+        HttpPutResponseHopLimit: 1
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: {VolumeSize: 16, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+      Tags:
+        - {Key: Name, Value: moviepilot}
+        - {Key: Project, Value: moviepilot}
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # Runs once, on the first boot. Every boot after that runs moviepilot.service.
+            set -euxo pipefail
+
+            mkdir -p /etc/moviepilot /opt/moviepilot
+            cat >/etc/moviepilot/config <<EOF
+            BUCKET=${Bucket}
+            AWS_REGION=${AWS::Region}
+            IMAGE_PREFIX=${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/moviepilot
+            LOG_GROUP=${AppLogGroup}
+            EOF
+
+            dnf install -y docker
+            mkdir -p /usr/libexec/docker/cli-plugins
+            curl -fsSL -o /tmp/compose https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-aarch64
+            echo "e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce  /tmp/compose" | sha256sum -c
+            install -m 755 /tmp/compose /usr/libexec/docker/cli-plugins/docker-compose
+
+            # 2 GB of swap: the instance has 2 GB of memory.
+            fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+            echo "/swapfile none swap sw 0 0" >>/etc/fstab
+
+            # The data volume: formatted only if it has no file system yet (a new volume).
+            device=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${VolumeIdNoDash}
+            for _ in $(seq 120); do [ -e "$device" ] && break; sleep 5; done
+            blkid "$device" || mkfs.ext4 -L moviepilot-data "$device"
+            mkdir -p /mnt/data
+            echo "LABEL=moviepilot-data /mnt/data ext4 defaults,nofail 0 2" >>/etc/fstab
+            mount /mnt/data
+
+            # Docker restarts containers itself at boot. Without the data volume, Postgres would
+            # start on an empty folder of the root disk, so Docker waits for the volume.
+            mkdir -p /etc/systemd/system/docker.service.d
+            cat >/etc/systemd/system/docker.service.d/data.conf <<'EOF'
+            [Unit]
+            RequiresMountsFor=/mnt/data
+            EOF
+
+            cat >/etc/systemd/system/moviepilot.service <<'EOF'
+            [Unit]
+            Description=MoviePilot: release files, secrets, images, restore if empty, the site
+            # At most 10 tries in 2 hours, 5 minutes apart (e.g. S3 unreachable, or the first release
+            # not uploaded yet); then it stops until restarted. A deploy also restores an empty database.
+            StartLimitIntervalSec=2h
+            StartLimitBurst=10
+            Requires=docker.service
+            After=docker.service network-online.target
+            Wants=network-online.target
+            RequiresMountsFor=/mnt/data
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            EnvironmentFile=/etc/moviepilot/config
+            # The newest release files; if S3 cannot be reached, the copy already on disk.
+            # --exact-timestamps: without it a download skips changed files of the same size.
+            ExecStartPre=-/usr/bin/aws s3 sync --only-show-errors --delete --exact-timestamps s3://${!BUCKET}/release/ /opt/moviepilot/
+            ExecStart=/bin/bash /opt/moviepilot/infra/aws/ec2/boot.sh
+            # A backup when the instance stops (the course stops it several times a day), so a short
+            # session is in S3 without waiting for the 2-hour timer. Docker still runs at that point.
+            ExecStop=-/bin/bash /opt/moviepilot/infra/aws/ec2/backup.sh shutdown
+            TimeoutStartSec=900
+            TimeoutStopSec=120
+            Restart=on-failure
+            RestartSec=5min
+
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+
+            cat >/etc/systemd/system/moviepilot-backup.service <<'EOF'
+            [Unit]
+            Description=MoviePilot: database backup to S3
+            Requires=moviepilot.service
+            After=moviepilot.service
+
+            [Service]
+            Type=oneshot
+            ExecStart=/bin/bash /opt/moviepilot/infra/aws/ec2/backup.sh timer
+            EOF
+
+            cat >/etc/systemd/system/moviepilot-backup.timer <<'EOF'
+            [Unit]
+            Description=MoviePilot: database backup every 2 hours while running
+
+            [Timer]
+            OnBootSec=2h
+            OnUnitActiveSec=2h
+
+            [Install]
+            WantedBy=timers.target
+            EOF
+
+            systemctl daemon-reload
+            systemctl enable --now docker
+            systemctl enable --now moviepilot-backup.timer
+            systemctl enable moviepilot.service
+            systemctl start --no-block moviepilot.service
+          - VolumeIdNoDash: !Join ["", !Split ["-", !Ref DataVolume]]
+
+  DataVolumeAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Properties:
+      InstanceId: !Ref Instance
+      VolumeId: !Ref DataVolume
+      Device: /dev/sdf
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Instance
+      Tags:
+        - {Key: Name, Value: moviepilot}
+        - {Key: Project, Value: moviepilot}
+
+  # ---------- GitHub Actions ----------
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: moviepilot-github-deploy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # Only workflow runs for pushes to main of this repository.
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:ref:refs/heads/main
+      Policies:
+        - PolicyName: moviepilot-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Ref AWS::StackId
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource: !Sub arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/moviepilot/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Bucket.Arn
+                Condition: {StringLike: {s3:prefix: ["release/*"]}}
+              - Effect: Allow
+                Action: [s3:PutObject, s3:DeleteObject]
+                Resource: !Sub "${Bucket.Arn}/release/*"
+              - Effect: Allow
+                Action: ec2:DescribeInstances
+                Resource: "*"
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}
+                  - !Sub arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript
+              - Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: "*"
+              - Effect: Allow
+                Action: [lambda:UpdateFunctionCode, lambda:GetFunction]
+                Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:moviepilot-omdb-enricher
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  # ---------- OMDB job ----------
+  OmdbLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: moviepilot-omdb-lambda
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: moviepilot-omdb-lambda
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${OmdbLogGroup.Arn}"
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/moviepilot/SITE_ADDRESS
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/moviepilot/ENRICHER_SECRET
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/moviepilot/OMDB_API_KEY
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  OmdbLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/moviepilot-omdb-enricher
+      RetentionInDays: 14
+
+  OmdbFunction:
+    Type: AWS::Lambda::Function
+    Condition: WithLambda
+    Properties:
+      FunctionName: moviepilot-omdb-enricher
+      Description: Gets IMDb and Metacritic scores from OMDB into catalog, within the daily limit
+      PackageType: Image
+      Code:
+        ImageUri: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/moviepilot/omdb-enricher:latest
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 900
+      # One run at a time.
+      ReservedConcurrentExecutions: 1
+      Role: !GetAtt OmdbLambdaRole.Arn
+      LoggingConfig: {LogGroup: !Ref OmdbLogGroup}
+      Environment:
+        Variables: {PARAMETER_PREFIX: /moviepilot/}
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  OmdbInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Condition: WithLambda
+    Properties:
+      FunctionName: !Ref OmdbFunction
+      Qualifier: $LATEST
+      # A failed run is not retried: the next hourly one continues.
+      MaximumRetryAttempts: 0
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Condition: WithLambda
+    Properties:
+      RoleName: moviepilot-scheduler
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: scheduler.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}}
+      Policies:
+        - PolicyName: invoke-omdb-enricher
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt OmdbFunction.Arn
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  OmdbSchedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: WithLambda
+    Properties:
+      Name: moviepilot-omdb-hourly
+      Description: Every hour. While EC2 is stopped a run ends at once; later runs catch up.
+      ScheduleExpression: rate(1 hour)
+      FlexibleTimeWindow: {Mode: "OFF"}
+      Target:
+        Arn: !GetAtt OmdbFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: {MaximumRetryAttempts: 0}
+
+Outputs:
+  BucketName:
+    Value: !Ref Bucket
+  InstanceId:
+    Value: !Ref Instance
+  ElasticIp:
+    Description: Point the subdomain's A record here
+    Value: !Ref ElasticIp
+  Registry:
+    Value: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com
+  DeployRoleArn:
+    Description: GitHub repository variable AWS_DEPLOY_ROLE_ARN
+    Value: !GetAtt GitHubDeployRole.Arn
+  OmdbFunctionName:
+    Value: !If [WithLambda, !Ref OmdbFunction, ""]

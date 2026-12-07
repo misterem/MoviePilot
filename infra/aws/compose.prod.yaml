@@ -1,0 +1,48 @@
+# Production on EC2, on top of compose.yaml. Used by infra/aws/ec2/*.sh, never locally.
+# IMAGE_PREFIX (the ECR registry), LOG_GROUP and the secrets come from the .env that
+# render-env.sh writes from SSM.
+
+x-logging: &logging
+  driver: awslogs
+  options:
+    awslogs-group: ${LOG_GROUP:?}
+    awslogs-region: ${AWS_REGION:?}
+    tag: "{{.Name}}"
+    # Buffer instead of blocking the service if CloudWatch is slow.
+    mode: non-blocking
+
+services:
+  postgres:
+    logging: *logging
+    volumes: !override
+      # The separate EBS data volume, kept when the instance is deleted.
+      - /mnt/data/postgres:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+
+  users-ratings:
+    logging: *logging
+  catalog:
+    logging: *logging
+  recommender:
+    logging: *logging
+  ai:
+    logging: *logging
+
+  # The embed job can run here too: it gets the Bedrock API key from SSM, not ~/.aws.
+  embed:
+    volumes: !reset []
+    environment:
+      AWS_PROFILE: ""
+
+  web:
+    logging: *logging
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # The domain, from SSM, so it stays out of the repo. Caddy gets the certificate for it.
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+    volumes:
+      # Certificates survive restarts and new instances (Let's Encrypt limits new ones).
+      - /mnt/data/caddy:/data

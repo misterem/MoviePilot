@@ -1,0 +1,21 @@
+#!/bin/bash
+# Run through SSM Run Command by infra/aws/release.sh (GitHub Actions after a merge to main), after
+# that command has synced the new release files from S3; the images are already in ECR.
+# Backs up, then moves every service to the new images.
+source "$(dirname "$0")/lib.sh"
+
+bash "$APP_DIR/infra/aws/ec2/render-env.sh"
+
+mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/caddy"
+compose up -d --wait postgres
+# Usually a no-op. On a new stack whose first boot gave up before the first release existed, this
+# is where the database is restored.
+restore_if_empty
+bash "$APP_DIR/infra/aws/ec2/backup.sh" deploy >/dev/null
+
+registry=${IMAGE_PREFIX%%/*}
+aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
+compose pull --quiet
+compose up -d --wait --wait-timeout 300 --remove-orphans
+docker image prune -f >/dev/null
+log "Deployed $(cat "$APP_DIR/VERSION" 2>/dev/null || echo 'unknown version')"

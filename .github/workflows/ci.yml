@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  # The deploy workflow runs the same checks first.
+  workflow_call:
 
 permissions:
   contents: read
@@ -33,3 +35,18 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck infra/aws/*.sh infra/aws/ec2/*.sh infra/postgres/init.sh
+      - uses: astral-sh/setup-uv@v10.4.1
+      - run: uv run --only-dev cfn-lint infra/aws/moviepilot.yaml
+      - name: Caddyfile, locally and with a domain
+        run: |
+          docker run --rm -v "$PWD/web/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile
+          docker run --rm -e SITE_ADDRESS=movies.example.com \
+            -v "$PWD/web/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
+            caddy adapt --config /etc/caddy/Caddyfile >/dev/null

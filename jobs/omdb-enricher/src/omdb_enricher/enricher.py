@@ -1,6 +1,8 @@
 """Gets scores from OMDB and stores them in catalog, which decides how many calls are allowed."""
 
-from typing import Any
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Literal
 
 import httpx2
 
@@ -12,8 +14,24 @@ BATCH = 20
 MAX_FAILURES = 5
 
 
+# Caddy answers these while catalog is not running; no answer at all means EC2 is stopped.
+UNREACHABLE_STATUSES = {502, 503, 504}
+
+
 class CatalogError(Exception):
-    pass
+    def __init__(self, message: str, unreachable: bool = False):
+        super().__init__(message)
+        self.unreachable = unreachable
+        # Movies stored before the error, filled in by enrich().
+        self.stored = 0
+
+
+@dataclass
+class Outcome:
+    # done: nothing left or today's calls used. stopped: OMDB refused or is down.
+    # out_of_time: keep_going() said stop; the rest waits for the next run.
+    status: Literal["done", "stopped", "out_of_time"]
+    stored: int
 
 
 class CatalogClient:
@@ -35,32 +53,63 @@ class CatalogClient:
         try:
             response = self._client.request(method, path, json=body)
         except httpx2.RequestError as error:
-            raise CatalogError(type(error).__name__) from None
+            raise CatalogError(type(error).__name__, unreachable=True) from None
         if not response.is_success:
-            raise CatalogError(f"{path} returned status {response.status_code}")
+            raise CatalogError(
+                f"{path} returned status {response.status_code}",
+                unreachable=response.status_code in UNREACHABLE_STATUSES,
+            )
         return response
 
 
 def run(catalog: CatalogClient, omdb: OmdbClient) -> bool:
     """Works until today's calls or the movies run out. False if it had to stop early."""
-    stored = failures_in_a_row = 0
-    while movies := catalog.reserve(BATCH):
+    return enrich(catalog, omdb).status == "done"
+
+
+def enrich(
+    catalog: CatalogClient, omdb: OmdbClient, keep_going: Callable[[], bool] = lambda: True
+) -> Outcome:
+    """Like run. keep_going is asked before each batch is reserved, so a run with a time limit
+    ends between batches and leaves no reserved movie unfetched."""
+    outcome = Outcome("done", 0)
+    try:
+        _work(catalog, omdb, keep_going, outcome)
+    except CatalogError as error:
+        error.stored = outcome.stored
+        raise
+    return outcome
+
+
+def _work(
+    catalog: CatalogClient, omdb: OmdbClient, keep_going: Callable[[], bool], outcome: Outcome
+) -> None:
+    failures_in_a_row = 0
+    while True:
+        if not keep_going():
+            print(f"Out of time after {outcome.stored} movies; the next run continues")
+            outcome.status = "out_of_time"
+            return
+        movies = catalog.reserve(BATCH)
+        if not movies:
+            break
         for movie in movies:
             try:
                 scores = omdb.scores(movie["imdb_id"])
             except OmdbRefused as error:
-                print(f"Stopped after {stored} movies. OMDB says: {error}")
-                return False
+                print(f"Stopped after {outcome.stored} movies. OMDB says: {error}")
+                outcome.status = "stopped"
+                return
             except OmdbError as error:
                 print(f"{movie['imdb_id']} failed: {error}")
                 failures_in_a_row = failures_in_a_row + 1 if isinstance(error, OmdbDown) else 0
                 if failures_in_a_row == MAX_FAILURES:
-                    print(f"Stopped after {stored} movies: OMDB looks down")
-                    return False
+                    print(f"Stopped after {outcome.stored} movies: OMDB looks down")
+                    outcome.status = "stopped"
+                    return
                 continue
             failures_in_a_row = 0
             catalog.store(movie["tmdb_id"], scores)
-            stored += 1
-        print(f"{stored} stored", flush=True)
-    print(f"Done: {stored} movies. Nothing left to fetch, or today's limit is reached")
-    return True
+            outcome.stored += 1
+        print(f"{outcome.stored} stored", flush=True)
+    print(f"Done: {outcome.stored} movies. Nothing left to fetch, or today's limit is reached")

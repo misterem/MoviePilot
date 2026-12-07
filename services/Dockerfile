@@ -11,7 +11,8 @@ RUN uv sync --frozen --no-dev --no-editable --package "$SERVICE"
 
 FROM python:3.13-slim
 ARG SERVICE
-ENV SERVICE=$SERVICE PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+# Only Caddy can reach the services, so trust its X-Forwarded-* headers (https in production).
+ENV SERVICE=$SERVICE PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 FORWARDED_ALLOW_IPS="*"
 WORKDIR /app
 RUN useradd --system app
 COPY --from=build /app/.venv .venv
