@@ -115,4 +115,4 @@ Not in the stack: the SSM parameters (you create them with `infra/aws/put-secret
 - A backup when the instance stops.
 - Docs: what "kept" means for the data volume and how to replace the instance, the shared account as a known limit, rollback by reverting on `main`. The deploy job's actions are pinned to commits.
 - The roadmap says "In review" until the first deploy run after the merge is green.
-
+- Added at the user's request: the Status page shows the commit of the live release (passed into the UI build by `release.sh`), linked to it on GitHub.

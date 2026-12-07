@@ -67,6 +67,7 @@ aws cloudformation deploy --stack-name moviepilot --template-file infra/aws/movi
 Then: an A record for the domain → the stack's `ElasticIp` output; `https://<domain>` in the Google client's JavaScript origins; the GitHub repository variable `AWS_DEPLOY_ROLE_ARN` = the `DeployRoleArn` output. With the site deployed, stop running the OMDB job locally: the Lambda uses the same key's daily calls.
 
 **Day to day:**
+- Which commit is live: the site's **Status** page shows it, linked to GitHub ("local build" when built locally).
 - The course account stops the instance several times a day. Start it with `aws ec2 start-instances --instance-ids <InstanceId>`; the site is back within a minute, with no other step.
 - A shell on the instance: `aws ssm start-session --target <InstanceId>` (needs the Session Manager plugin). The app is in `/opt/moviepilot`; logs are in CloudWatch (`/moviepilot/app`) and `journalctl -u moviepilot`.
 - Backups go to `s3://<BucketName>/backups/` at boot, before each deploy and every 2 hours. On the instance: `sudo bash /opt/moviepilot/infra/aws/ec2/restore.sh --check` restores the newest into a scratch database and compares row counts; without `--check` it replaces the live database (optionally a named backup: `restore.sh backups/<file>.dump`).
