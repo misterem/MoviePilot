@@ -15,8 +15,9 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
 from .auth import MAX_ID, UserId, require_internal_secret
-from .models import MODEL_VERSION, MovieVector, Recommendation, TasteProfile
-from .taste import match_percentages, match_ranks, taste_vector
+from .models import MODEL_VERSION, Recommendation, TasteProfile
+from .taste import match_percentages, match_ranks, predicted_stars, taste_vector
+from .vectors import catalog_vectors
 
 router = APIRouter(tags=["profiles"], dependencies=[Depends(require_internal_secret)])
 
@@ -69,29 +70,24 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int], as_of: da
     ).first()
     if taken is None:
         return False
-    rated = session.execute(
-        select(MovieVector.tmdb_id, MovieVector.centered).where(
-            MovieVector.tmdb_id.in_(ratings), MovieVector.centered.is_not(None)
-        )
-    ).all()
+    ids, vectors = catalog_vectors(session)
     # Movies not embedded (not in the catalog, or the job has not reached them) are left out.
-    profile = taste_vector([(vector, ratings[tmdb_id]) for tmdb_id, vector in rated])
+    rows = np.flatnonzero(np.isin(ids, list(ratings)))
+    stars = np.array([ratings[int(ids[row])] for row in rows])
+    profile = taste_vector(list(zip(vectors[rows], stars, strict=True)))
     session.execute(
         update(TasteProfile).where(TasteProfile.user_id == user_id).values(vector=profile)
     )
     session.execute(delete(Recommendation).where(Recommendation.user_id == user_id))
     if profile is None:
         return True
-    # 1 - cosine distance is the cosine similarity. Postgres computes it next to the data.
-    similarity = 1 - MovieVector.centered.cosine_distance(profile)
-    rows = session.execute(
-        select(MovieVector.tmdb_id, similarity)
-        .where(MovieVector.centered.is_not(None))
-        .order_by(MovieVector.tmdb_id)  # Equal similarities: the lower id ranks first.
-    ).all()
-    similarities = np.array([s for _, s in rows])
-    percentages = match_percentages(similarities)
-    ranks = match_ranks(similarities)
+    # Cosine similarity of every movie to each rated movie (vectors have length 1).
+    similarity = vectors @ vectors[rows].T
+    # A rated movie is predicted from the other rated movies, not from its own rating.
+    similarity[rows, np.arange(len(rows))] = 0
+    predicted = predicted_stars(similarity, stars)
+    percentages = match_percentages(predicted)
+    ranks = match_ranks(predicted, vectors @ profile)
     now = datetime.now(UTC)
     session.execute(
         insert(Recommendation),
@@ -104,7 +100,7 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int], as_of: da
                 "model_version": MODEL_VERSION,
                 "computed_at": now,
             }
-            for (tmdb_id, _), pct, rank in zip(rows, percentages, ranks, strict=True)
+            for tmdb_id, pct, rank in zip(ids.tolist(), percentages, ranks, strict=True)
         ],
     )
     return True

@@ -8,6 +8,7 @@ from recommender.taste import (
     match_percentages,
     match_ranks,
     pick_to_rate,
+    predicted_stars,
     taste_vector,
 )
 
@@ -60,15 +61,6 @@ def test_center_removes_the_common_part_and_keeps_length_one():
     assert centered[0] @ centered[1] < 0
 
 
-def test_match_percentage_is_the_rank_in_the_catalog_from_1_to_99():
-    similarities = np.array([0.1, 0.9, -0.5, 0.4, 0.2])
-    assert match_percentages(similarities).tolist() == [26, 99, 1, 75, 50]
-
-
-def test_a_catalog_of_one_movie_is_a_full_match():
-    assert match_percentages(np.array([0.3])).tolist() == [99]
-
-
 def test_with_no_answers_the_most_popular_movies_come_first():
     candidates = np.stack([unit(1, 0, 0), unit(0, 1, 0), unit(0, 0, 1)])
     assert pick_to_rate(candidates, np.empty((0, 3)), limit=2) == [0, 1]
@@ -93,13 +85,46 @@ def test_asks_for_no_more_than_there_are():
     assert pick_to_rate(np.empty((0, 2)), np.empty((0, 2)), limit=5) == []
 
 
-def test_ranks_put_the_most_similar_first():
-    assert match_ranks(np.array([0.1, 0.9, -0.5, 0.4])).tolist() == [3, 1, 4, 2]
+# Match % as a predicted rating
 
 
-def test_equal_similarities_get_ranks_and_percentages_in_the_same_order():
-    similarities = np.array([0.5, 0.2, 0.5, 0.5, 0.2])
-    ranks = match_ranks(similarities)
-    percentages = match_percentages(similarities)
-    by_rank = [int(percentages[i]) for i in np.argsort(ranks)]
-    assert by_rank == sorted(by_rank, reverse=True)
+def test_a_movie_is_predicted_from_the_ratings_of_the_movies_most_like_it():
+    # Rows: movies to predict. Columns: rated movies (5, 1 and 3 stars).
+    similarity = np.array([[0.9, 0.0, 0.0], [0.0, 0.8, 0.0], [0.5, 0.5, 0.0]])
+    predicted = predicted_stars(similarity, np.array([5, 1, 3]))
+    assert predicted[0] > 4.2  # Like the 5-star movie.
+    assert predicted[1] < 1.9  # Like the 1-star movie.
+    assert predicted[2] == pytest.approx(3.0)  # Halfway.
+
+
+def test_unlike_movies_say_nothing_so_the_users_average_is_predicted():
+    similarity = np.array([[0.0, -0.4, 0.0]])
+    assert predicted_stars(similarity, np.array([5, 4, 3]))[0] == pytest.approx(4.0)
+
+
+def test_weak_likeness_is_pulled_towards_the_users_average():
+    stars = np.array([5, 1])
+    strong = predicted_stars(np.array([[0.9, 0.0]]), stars)[0]
+    weak = predicted_stars(np.array([[0.1, 0.0]]), stars)[0]
+    assert 3.0 < weak < strong < 5.0
+
+
+def test_only_the_nearest_neighbours_count():
+    # 25 rated movies a little alike at 1 star, 20 very alike at 5 stars.
+    similarity = np.array([[0.2] * 25 + [0.9] * 20])
+    stars = np.array([1] * 25 + [5] * 20)
+    assert predicted_stars(similarity, stars)[0] > 4.5
+
+
+def test_match_percentage_scales_predicted_stars_from_1_to_99():
+    assert match_percentages(np.array([5.0, 3.0, 1.0, 4.0])).tolist() == [99, 50, 1, 75]
+
+
+def test_ranks_put_the_best_prediction_first_then_the_most_similar():
+    predicted = np.array([4.0, 4.5, 4.0, 3.0])
+    similarity = np.array([0.1, 0.0, 0.3, 0.9])
+    assert match_ranks(predicted, similarity).tolist() == [3, 1, 2, 4]
+
+
+def test_equal_predictions_and_similarities_keep_their_order():
+    assert match_ranks(np.array([4.0, 4.0]), np.array([0.2, 0.2])).tolist() == [1, 2]

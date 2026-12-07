@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from recommender.models import DIMENSIONS, MovieVector, TasteProfile
+from recommender.taste import predicted_stars
 
 
 def axis(index: int, other: int | None = None, weight: float = 0.0) -> np.ndarray:
@@ -171,10 +172,9 @@ def test_before_the_embed_job_has_run(recompute, as_user):
         assert_problem(dana.get(f"/recommendations/{DANA}{path}"), 503, "embeddings_missing")
 
 
-def test_movies_with_the_same_match_pct_keep_their_order_by_similarity(
+def test_the_list_goes_from_the_best_predicted_rating_down(
     engine, add_movies, recompute, as_user
 ):
-    # With 300 movies, about 3 share each match %; the list must still be best first.
     rng = np.random.default_rng(0)
     vectors = {}
     for tmdb_id in range(1000, 1300):
@@ -186,13 +186,21 @@ def test_movies_with_the_same_match_pct_keep_their_order_by_similarity(
     recompute(DANA, ratings)
 
     with Session(engine) as session:
-        profile = np.array(session.get(TasteProfile, DANA).vector)
-        rows = session.execute(select(MovieVector.tmdb_id, MovieVector.centered)).all()
-    similarity = {tmdb_id: float(np.dot(centered, profile)) for tmdb_id, centered in rows}
-    expected = sorted(set(similarity) - set(ratings), key=lambda m: -similarity[m])[:100]
+        rows = session.execute(
+            select(MovieVector.tmdb_id, MovieVector.centered).order_by(MovieVector.tmdb_id)
+        ).all()
+    ids = [tmdb_id for tmdb_id, _ in rows]
+    matrix = np.stack([centered for _, centered in rows])
+    rated = [ids.index(m) for m in ratings]
+    predicted = predicted_stars(matrix @ matrix[rated].T, np.array(list(ratings.values())))
+    unrated = [i for i in range(len(ids)) if ids[i] not in ratings]
+    expected = [ids[i] for i in sorted(unrated, key=lambda i: -predicted[i])][:100]
 
     body = as_user(DANA).get(f"/recommendations/{DANA}?limit=100").json()
     assert [item["tmdb_id"] for item in body["items"]] == expected
+    matches = [item["match_pct"] for item in body["items"]]
+    assert matches == sorted(matches, reverse=True)
+    assert matches[0] - matches[-1] > 10  # Not all 98 and 99 any more.
 
 
 def stored_ratings(engine, user_id: int) -> dict[str, int]:

@@ -86,7 +86,7 @@ flowchart LR
 Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`. Because Caddy forwards every path, calls between services and from jobs carry a shared secret (`INTERNAL_SECRET`, `ENRICHER_SECRET`), and a user's own data is only under `/me`, taken from the session cookie.
 
 **Recommender versions (swap without API change):**
-- **v1 content-based:** one embedding per movie (Titan Text Embeddings V2, 1,024 numbers, from year, genres, director, the first 5 cast members and the overview; the title is left out because Titan matches on its words), made once by the embed job (`docker compose run --rm embed`), which reads movies from catalog's API and skips movies whose text has not changed. Vectors are centered (the catalog mean subtracted). Profile = Σ (stars − 3) × vector / Σ |stars − 3|. Match % = the movie's rank among all movies by cosine similarity to the profile, scaled to 1–99. Recomputed on every rating change, storing the match for every movie.
+- **v1 content-based:** one embedding per movie (Titan Text Embeddings V2, 1,024 numbers, from year, genres, director, the first 5 cast members and the overview; the title is left out because Titan matches on its words), made once by the embed job (`docker compose run --rm embed`), which reads movies from catalog's API and skips movies whose text has not changed. Vectors are centered (the catalog mean subtracted). Profile = Σ (stars − 3) × vector / Σ |stars − 3|. Match % = predicted stars scaled to 1–99 (5 ★ → 99, 3 ★ → 50): the stars of the 20 rated movies most like it, averaged by similarity and pulled towards the user's average when they are only a little alike; a rated movie is predicted from the others. The list is sorted by predicted stars, then by similarity to the profile. Recomputed on every rating change, storing the match for every movie.
 - **v2 collaborative:** matrix factorization trained offline on **MovieLens 32M** (has TMDB IDs). A new user is folded in from their ratings → predicted stars → match %.
 
 **AI features:**
@@ -139,7 +139,7 @@ erDiagram
 | not_seen | user_id, tmdb_id, answered_at — PK (user_id, tmdb_id). "Haven't seen" answers, so the rate feed does not ask again; refused for a rated movie |
 | movie_chunk | id, tmdb_id, kind (plot/review), text, embedding vector |
 | taste_profile | user_id, ratings (all, as last sent), rating_count, ratings_as_of (when users-ratings read them; an older recompute is ignored), vector, version, updated_at |
-| recommendation | user_id, tmdb_id, match_pct, rank (1 = most similar; the list is sorted by it, since many movies share a match %), model_version, computed_at. One row per movie, rated ones included, so any movie page has a match |
+| recommendation | user_id, tmdb_id, match_pct, rank (1 = best: highest predicted stars, then most similar to the profile; the list is sorted by it), model_version, computed_at. One row per movie, rated ones included, so any movie page has a match |
 
 Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieLens 32M (ends October 2023). OMDB scores fill in over ≥ 6 days; runs missed while EC2 is off resume later.
 
@@ -199,5 +199,5 @@ CI (GitHub Actions, every PR): ruff + tests for every service + UI build. CD on 
 | Auth | Google sign-in + our JWT in an HttpOnly cookie | Own passwords; Cognito (both more work); JWT in `localStorage` (readable by injected scripts) |
 | Profile update | Direct HTTP call | SQS (not needed at this traffic) |
 | Movie embeddings | In the recommender's schema, made by its embed job | In catalog's `movies` (the recommender would fetch 5,000 vectors over HTTP at each recompute) |
-| Match % | Rank in the catalog, 1–99 | Scaled cosine (values bunch up around 50–70 %) |
+| Match % | Predicted stars from the most similar rated movies, 1–99 | Rank in the catalog (the best 50 were all 98–99 %); scaled cosine (values bunch up around 50–70 %) |
 | Database | Postgres + pgvector container on EC2, backups in S3 | RDS (not needed); separate vector DB |
