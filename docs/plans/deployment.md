@@ -91,3 +91,17 @@ Not in the stack: the SSM parameters (you create them with `infra/aws/put-secret
 6. Create the stack (first pass), you set SSM/DNS/GitHub, copy the database, first boot, then the Lambda (second pass).
 7. Checks: HTTPS on the subdomain, sign-in, a merge reaching the site, stop/start coming back with no manual step, a restore test, the Lambda run with EC2 running and stopped, a deploy while stopped.
 8. Spec (cloud section, CI/CD, the Bedrock route), README (deploy and operate), roadmap status; PR; walk-through.
+
+## Changed while building
+- The systemd units are written by the instance's user data (in the template), not shipped in the release: the first boot needs them before any release exists. Changing them later means editing the template for new instances, and the file on the running instance.
+- Release files are downloaded with `aws s3 sync --exact-timestamps`: without it a download skips a changed file of the same size. A stop/start test found it (the boot kept the old `VERSION`).
+- Boot decides "restore or not" by asking the database (no movies), not by looking at the folder: Docker restarts containers before the boot script runs.
+- No statement timeout: TCP keepalives cover a database host that went away; a frozen (paused) Postgres process is not covered, and on EC2 everything stops together.
+- Bootstrapping: the first release was run from a Mac with the same `release.sh` the workflow runs, because the OIDC role trusts only `main`. The workflow itself runs for the first time when this PR is merged.
+
+## Checked on AWS (2026-12-07)
+- First boot on an empty volume restored the local copy (5,000 movies, 5,000 vectors, ratings, users) from S3; HTTPS with a valid certificate; all four health checks; recompute is 404 from outside; http redirects to https.
+- `restore.sh --check`: every table's row count matched the live database.
+- Stopped: the Lambda ended with `catalog_unreachable`, no error; a release uploaded everything and said the instance would take it at its next boot. Started: the site answered within 30 s, with no manual step.
+- Running: a release backed up, pulled and moved every service to the new images.
+- The Lambda with the site up reached catalog and stopped at today's limit (already used by the local job).

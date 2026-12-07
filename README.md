@@ -49,6 +49,29 @@ docker compose run --rm embed   # run again after a new seed, or to continue aft
 
 It skips movies whose text has not changed, so a run that stops (Bedrock throttled, credentials expired, Ctrl+C) continues where it stopped. Only this job gets the key, and `~/.aws` read-only.
 
+## Deploy to AWS
+The site runs on one EC2 instance (see [spec section 7](docs/spec.md#7-cloud-architecture)). Everything is in the CloudFormation stack `moviepilot` (`infra/aws/moviepilot.yaml`, region `us-east-1`). A merge to `main` deploys by itself (`.github/workflows/deploy.yml`).
+
+**Once, to set it up** (with AWS credentials that may create IAM roles):
+
+```bash
+aws cloudformation deploy --stack-name moviepilot --template-file infra/aws/moviepilot.yaml \
+  --capabilities CAPABILITY_NAMED_IAM --tags Project=moviepilot
+infra/aws/put-secrets.sh      # SSM parameters: generates passwords, asks for the domain and keys
+infra/aws/push-local-db.sh    # optional: the local database becomes the newest backup
+infra/aws/release.sh          # images, release files, deploy (needs Docker buildx)
+aws cloudformation deploy --stack-name moviepilot --template-file infra/aws/moviepilot.yaml \
+  --capabilities CAPABILITY_NAMED_IAM --tags Project=moviepilot --parameter-overrides CreateOmdbLambda=true
+```
+
+Then: an A record for the domain → the stack's `ElasticIp` output; `https://<domain>` in the Google client's JavaScript origins; the GitHub repository variable `AWS_DEPLOY_ROLE_ARN` = the `DeployRoleArn` output. With the site deployed, stop running the OMDB job locally: the Lambda uses the same key's daily calls.
+
+**Day to day:**
+- The course account stops the instance several times a day. Start it with `aws ec2 start-instances --instance-ids <InstanceId>`; the site is back within a minute, with no other step.
+- A shell on the instance: `aws ssm start-session --target <InstanceId>` (needs the Session Manager plugin). The app is in `/opt/moviepilot`; logs are in CloudWatch (`/moviepilot/app`) and `journalctl -u moviepilot`.
+- Backups go to `s3://<BucketName>/backups/` at boot, before each deploy and every 2 hours. On the instance: `sudo bash /opt/moviepilot/infra/aws/ec2/restore.sh --check` restores the newest into a scratch database and compares row counts; without `--check` it replaces the live database (optionally a named backup: `restore.sh backups/<file>.dump`).
+- Changed a secret: `infra/aws/put-secrets.sh --replace NAME`, then deploy again (Actions → Deploy → Run workflow).
+
 ## Develop
 Needs [uv](https://docs.astral.sh/uv/) and Node 26. Docker must be running for the Python tests.
 
@@ -76,3 +99,4 @@ npm run lint && npm test && npm run build
 | `contracts/openapi` | Committed API contracts, exported from the code |
 | `web` | React UI and the Caddy config that serves it and the APIs |
 | `infra/postgres` | Creates one role and schema per service on first start |
+| `infra/aws` | The CloudFormation stack, the scripts that run on EC2, and release and setup scripts |
