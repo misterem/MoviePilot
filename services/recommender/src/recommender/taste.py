@@ -10,11 +10,15 @@ import numpy as np
 
 # How much a candidate's likeness to movies already answered counts against its popularity.
 SIMILARITY_PENALTY = 0.5
-# A movie's predicted stars come from this many rated movies most like it.
-NEIGHBOURS = 20
-# How strongly weak likeness is pulled towards the user's average stars: like one extra rated
-# movie at the average, with half the weight of a very alike one.
-SHRINKAGE = 0.5
+# A movie's predicted stars come from this many rated movies most like it. With the next two,
+# tuned on one user's 51 ratings, each predicted from the others: off by 0.74 stars on average,
+# against 0.86 when always predicting the user's average.
+NEIGHBOURS = 10
+# Pulls a movie towards the user's average when its neighbours are only a little alike: like
+# one extra rated movie at the average, with similarity 0.05. Similarities between movies are
+# small (the nearest rated movie is typically 0.1 to 0.2), so a larger pull flattens every
+# prediction to the average.
+SHRINKAGE = 0.05
 
 
 def center(vectors: np.ndarray) -> np.ndarray:

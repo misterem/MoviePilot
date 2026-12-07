@@ -6,7 +6,7 @@
 
 | Choice | Chosen | Alternatives |
 |---|---|---|
-| Prediction | The 20 rated movies most similar to the movie (centered cosine, only positive similarity). Predicted stars = their stars averaged, weighted by similarity, pulled towards the user's average stars when the neighbours are weak (shrinkage 0.5) | Profile cosine rescaled (still bunched up); matrix factorization (feature 8) |
+| Prediction | The 10 rated movies most similar to the movie (centered cosine, only positive similarity). Predicted stars = their stars averaged, weighted by similarity, pulled towards the user's average stars when the neighbours are weak (shrinkage 0.05). Tuned on the user's 51 ratings, each predicted from the others: off by 0.74 stars on average, against 0.86 for always the average | Profile cosine rescaled (still bunched up); matrix factorization (feature 8) |
 | Match % | 1 + 98 × (predicted stars − 1) / 4: 5 ★ → 99, 3 ★ → 50, 1 ★ → 1 | Percentile within the list |
 | A rated movie's match | Predicted from the other rated movies, not from its own rating | Its own stars (says nothing new) |
 | List order | Predicted stars, best first; equal predictions by similarity to the profile, then by id | Profile similarity (then % would not go down the list) |
