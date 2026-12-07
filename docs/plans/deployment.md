@@ -114,6 +114,10 @@ Not in the stack: the SSM parameters (you create them with `infra/aws/put-secret
 - The Lambda stops reserving 7.5 minutes before its limit (the slowest batch takes 400 s).
 - A backup when the instance stops.
 - Docs: what "kept" means for the data volume and how to replace the instance, the shared account as a known limit, rollback by reverting on `main`. The deploy job's actions are pinned to commits.
-- The roadmap says "In review" until the first deploy run after the merge is green.
 - Added at the user's request: the Status page shows the commit of the live release (passed into the UI build by `release.sh`), linked to it on GitHub.
 - From the re-check: a database without movies is skipped by `backup.sh` without an error, so a deploy to a new, empty site goes ahead. Deploys also run the boot's "restore if empty" step, so a new stack whose first boot gave up before the first release still gets its database.
+
+## After the merge
+- The first deploy run could not sign in to AWS: this repository uses GitHub's immutable OIDC subjects (`repo:misterem@<owner id>/MoviePilot@<repo id>:ref:refs/heads/main`), and the role trusted the old form. The trust now names the immutable subject, which a renamed or re-created repository cannot match. Re-run, the deploy put the merge commit on the site (Status page). Roadmap: Done.
+- `aws cloudformation deploy` keeps a stack's earlier parameter values: a changed default in the template needs `--parameter-overrides`.
+

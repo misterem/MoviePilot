@@ -20,7 +20,11 @@ Parameters:
     Default: us-east-1a
   GitHubRepository:
     Type: String
-    Default: misterem/MoviePilot
+    # As GitHub writes it in the OIDC token's subject: with immutable subjects (this repository's
+    # setting), owner and repository carry their numeric IDs, so a renamed or re-created
+    # repository of the same name cannot use the role.
+    # gh api repos/OWNER/REPO/actions/oidc/customization/sub shows the prefix.
+    Default: misterem@19760806/MoviePilot@1477889409
   CreateOmdbLambda:
     Type: String
     # "true" only once moviepilot/omdb-enricher:latest is in ECR (infra/aws/release.sh).
