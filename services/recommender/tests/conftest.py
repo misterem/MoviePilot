@@ -87,6 +87,8 @@ def embedder():
 def app(service_database, monkeypatch, users_ratings):
     """The recommender with empty tables."""
     monkeypatch.setenv("DATABASE_URL", service_database("recommender"))
+    # Its background thread would race the tests' own writes; tests call it directly.
+    monkeypatch.setattr("recommender.main._start_up", lambda engine: None)
     app = create_app()
     app.state.users_ratings = UsersRatingsClient(
         "http://users-ratings", httpx2.MockTransport(users_ratings)

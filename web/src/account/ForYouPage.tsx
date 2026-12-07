@@ -7,7 +7,13 @@ import { MISSING, outOfTen, runtime } from "../movies/format";
 import { Poster } from "../movies/Poster";
 import type { MovieDetail, MoviePageResult, MovieSummary } from "../movies/types";
 import { MatchTicket } from "../recommendations/Match";
-import { RECOMMENDER, type Match, type RecommendationList } from "../recommendations/types";
+import { METHODS, useMatchMethod } from "../recommendations/method";
+import {
+  RECOMMENDER,
+  type Match,
+  type Method,
+  type RecommendationList,
+} from "../recommendations/types";
 import { usePageTitle } from "../usePageTitle";
 import { useAccount } from "./AccountProvider";
 import { Progress } from "./Progress";
@@ -35,16 +41,42 @@ export function ForYouPage() {
         </>
       )}
       {user && answers && answers.ratings.length >= RATINGS_FOR_A_LIST && (
-        // A new rating gives a new list.
-        <ForYouList key={answers.ratings.length} userId={user.id} />
+        <ForYouLists userId={user.id} ratingCount={answers.ratings.length} />
       )}
     </>
   );
 }
 
-function ForYouList({ userId }: { userId: number }) {
+/** The toggle between methods, and the list of the one picked. */
+function ForYouLists({ userId, ratingCount }: { userId: number; ratingCount: number }) {
+  const [method, setMethod] = useMatchMethod();
+  return (
+    <>
+      <div className="chips" role="group" aria-label="Match by">
+        {METHODS.map(({ value, label }) => (
+          <button
+            key={value}
+            type="button"
+            className="chip"
+            aria-pressed={value === method}
+            onClick={() => setMethod(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="quiet method-about">{METHODS.find((m) => m.value === method)?.about}</p>
+      {/* A new rating or another method gives a new list. */}
+      <ForYouList key={`${ratingCount}-${method}`} userId={userId} method={method} />
+    </>
+  );
+}
+
+function ForYouList({ userId, method }: { userId: number; method: Method }) {
   const { answers } = useAccount();
-  const list = useApi<RecommendationList>(`${RECOMMENDER}/${userId}?limit=${LIST_SIZE}`);
+  const list = useApi<RecommendationList>(
+    `${RECOMMENDER}/${userId}?limit=${LIST_SIZE}&method=${method}`,
+  );
   // The list leaves out rated movies; this also covers a rating made since it was computed.
   const rated = new Set(answers?.ratings.map((r) => r.tmdb_id));
   const items = list.data?.items.filter((item) => !rated.has(item.tmdb_id)) ?? [];

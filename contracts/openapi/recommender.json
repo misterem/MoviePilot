@@ -42,7 +42,7 @@
           "profiles"
         ],
         "summary": "Recompute Profile",
-        "description": "Replaces the user's ratings and profile, and stores a new match % for every movie.\nRatings older than the ones already stored are ignored (still 204).",
+        "description": "Replaces the user's ratings and profile, and stores a new match % for every movie, once\nper method. Ratings older than the ones already stored are ignored (still 204).",
         "operationId": "recompute_profile_profiles__user_id__recompute_post",
         "security": [
           {
@@ -125,6 +125,22 @@
               "default": 50,
               "title": "Limit"
             }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "predicted",
+                "similarity"
+              ],
+              "type": "string",
+              "description": "How to score movies. Each method has its own list.",
+              "default": "predicted",
+              "title": "Method"
+            },
+            "description": "How to score movies. Each method has its own list."
           }
         ],
         "responses": {
@@ -152,7 +168,7 @@
             "description": "Fewer than 10 ratings"
           },
           "503": {
-            "description": "No embeddings yet, or none for the rated movies"
+            "description": "No embeddings yet, none for the rated movies, or no list yet"
           }
         }
       }
@@ -192,6 +208,22 @@
               "minimum": 1,
               "title": "User Id"
             }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "predicted",
+                "similarity"
+              ],
+              "type": "string",
+              "description": "How to score movies. Each method has its own list.",
+              "default": "predicted",
+              "title": "Method"
+            },
+            "description": "How to score movies. Each method has its own list."
           }
         ],
         "responses": {
@@ -219,7 +251,7 @@
             "description": "Fewer than 10 ratings"
           },
           "503": {
-            "description": "No embeddings yet, or none for the rated movies"
+            "description": "No embeddings yet, none for the rated movies, or no list yet"
           }
         }
       }
@@ -337,12 +369,21 @@
           "match_pct": {
             "type": "integer",
             "title": "Match Pct"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "predicted",
+              "similarity"
+            ],
+            "title": "Method"
           }
         },
         "type": "object",
         "required": [
           "tmdb_id",
-          "match_pct"
+          "match_pct",
+          "method"
         ],
         "title": "Match"
       },
@@ -377,6 +418,14 @@
             "type": "array",
             "title": "Items"
           },
+          "method": {
+            "type": "string",
+            "enum": [
+              "predicted",
+              "similarity"
+            ],
+            "title": "Method"
+          },
           "rating_count": {
             "type": "integer",
             "title": "Rating Count"
@@ -408,6 +457,7 @@
         "type": "object",
         "required": [
           "items",
+          "method",
           "rating_count",
           "model_version",
           "computed_at"

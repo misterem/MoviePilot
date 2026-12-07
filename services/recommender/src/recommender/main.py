@@ -1,10 +1,19 @@
+import logging
+import threading
+
 from fastapi import FastAPI
 from pydantic import Field
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from moviepilot_common import Settings, create_base_app, make_engine
 
 from . import profiles, recommendations
+from .profiles import recompute_missing
 from .users_ratings import UsersRatingsClient
+from .vectors import catalog_vectors
+
+logger = logging.getLogger(__name__)
 
 
 class RecommenderSettings(Settings):
@@ -24,4 +33,19 @@ def create_app() -> FastAPI:
     )
     app.state.settings = settings
     app.state.users_ratings = UsersRatingsClient(settings.users_ratings_url)
+    threading.Thread(target=_start_up, args=(app.state.engine,), daemon=True).start()
     return app
+
+
+def _start_up(engine: Engine) -> None:
+    """In the background, so the service answers meanwhile."""
+    try:
+        with Session(engine) as session:
+            # Takes about a second; done now rather than in the first recompute, which
+            # users-ratings waits at most a second for.
+            catalog_vectors(session)
+            # Lists stored before a method existed get it.
+            if rebuilt := recompute_missing(session):
+                logger.info("rebuilt %d lists missing a method", rebuilt)
+    except Exception:  # The next recompute of each user does the same, so the service goes on.
+        logger.exception("start-up work failed; lists missing a method wait for a new rating")
