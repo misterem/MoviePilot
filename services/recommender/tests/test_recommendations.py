@@ -172,9 +172,7 @@ def test_before_the_embed_job_has_run(recompute, as_user):
         assert_problem(dana.get(f"/recommendations/{DANA}{path}"), 503, "embeddings_missing")
 
 
-def test_the_list_goes_from_the_best_predicted_rating_down(
-    engine, add_movies, recompute, as_user
-):
+def test_the_list_goes_from_the_best_predicted_rating_down(engine, add_movies, recompute, as_user):
     rng = np.random.default_rng(0)
     vectors = {}
     for tmdb_id in range(1000, 1300):
