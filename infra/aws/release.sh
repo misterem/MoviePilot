@@ -67,7 +67,7 @@ fi
 # shellcheck disable=SC2016
 command_id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
   --comment "deploy $version" --timeout-seconds 60 \
-  --parameters '{"executionTimeout":["900"],"commands":["set -euo pipefail",". /etc/moviepilot/config","aws s3 sync --only-show-errors --delete s3://$BUCKET/release/ /opt/moviepilot/","bash /opt/moviepilot/infra/aws/ec2/deploy.sh"]}' \
+  --parameters '{"executionTimeout":["900"],"commands":["set -euo pipefail",". /etc/moviepilot/config","aws s3 sync --only-show-errors --delete --exact-timestamps s3://$BUCKET/release/ /opt/moviepilot/","bash /opt/moviepilot/infra/aws/ec2/deploy.sh"]}' \
   --query Command.CommandId --output text)
 echo "Deploying $version on $instance (command $command_id)"
 for _ in $(seq 180); do

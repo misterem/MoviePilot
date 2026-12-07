@@ -276,7 +276,8 @@ Resources:
             RemainAfterExit=yes
             EnvironmentFile=/etc/moviepilot/config
             # The newest release files; if S3 cannot be reached, the copy already on disk.
-            ExecStartPre=-/usr/bin/aws s3 sync --only-show-errors --delete s3://${!BUCKET}/release/ /opt/moviepilot/
+            # --exact-timestamps: without it a download skips changed files of the same size.
+            ExecStartPre=-/usr/bin/aws s3 sync --only-show-errors --delete --exact-timestamps s3://${!BUCKET}/release/ /opt/moviepilot/
             ExecStart=/bin/bash /opt/moviepilot/infra/aws/ec2/boot.sh
             TimeoutStartSec=900
             # Retries, e.g. on the first boot before the first release is uploaded.
