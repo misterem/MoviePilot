@@ -11,10 +11,14 @@ exists() {
   [[ "$1" != "$replace" ]] && aws ssm get-parameter --name "/moviepilot/$1" >/dev/null 2>&1
 }
 
-put() {  # name, type; the value comes on stdin so it never shows in the process list
+put() {  # name, type; the value comes on stdin, so it never shows in the process list
+  local request
+  request=$(umask 077 && mktemp)  # readable only by you; the AWS CLI cannot read /dev/stdin
   python3 -c 'import json, sys; print(json.dumps({"Name": "/moviepilot/" + sys.argv[1],
     "Type": sys.argv[2], "Value": sys.stdin.read().rstrip("\n"), "Overwrite": True}))' "$1" "$2" \
-    | aws ssm put-parameter --cli-input-json file:///dev/stdin >/dev/null
+    >"$request"
+  aws ssm put-parameter --cli-input-json "file://$request" >/dev/null || { rm -f "$request"; return 1; }
+  rm -f "$request"
   echo "  set /moviepilot/$1"
 }
 
