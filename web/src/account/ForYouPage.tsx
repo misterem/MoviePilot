@@ -8,6 +8,7 @@ import { Poster } from "../movies/Poster";
 import type { MovieDetail, MoviePageResult, MovieSummary } from "../movies/types";
 import { MatchTicket } from "../recommendations/Match";
 import { METHODS, useMatchMethod } from "../recommendations/method";
+import { WhyYoullLikeIt } from "../recommendations/WhyYoullLikeIt";
 import {
   RECOMMENDER,
   type Match,
@@ -181,6 +182,7 @@ function TopPick({ movie, match }: { movie: MovieSummary; match: Match }) {
           </div>
         </div>
         {detail?.overview && <p className="top-pick-overview">{detail.overview}</p>}
+        <WhyYoullLikeIt tmdbId={movie.tmdb_id} level="h3" />
         <dl className="scores">
           <Score name="IMDb" value={outOfTen(movie.imdb_rating)} />
           <Score name="Metacritic" value={detail?.metacritic?.toString() ?? MISSING} />

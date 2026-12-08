@@ -22,3 +22,16 @@ export interface ToRateList {
 }
 
 export const RECOMMENDER = "/api/recommender/recommendations";
+
+// Mirrors contracts/openapi/ai.json.
+
+/** "Why you'll like it" for one movie. */
+export interface Explanation {
+  tmdb_id: number;
+  text: string;
+  /** The rated movies it is based on, most alike first. */
+  based_on: number[];
+  cached: boolean;
+}
+
+export const EXPLANATIONS = "/api/ai/explanations";

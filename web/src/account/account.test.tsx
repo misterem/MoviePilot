@@ -450,3 +450,67 @@ test("the movie page works without a match when the recommender is down", async 
   await vi.waitFor(() => expect(sent("GET", `${REC}/movies/1`)).toHaveLength(1));
   expect(screen.queryByRole("img", { name: /match/ })).toBeNull();
 });
+
+const WHY = "/api/ai/explanations/1";
+
+function explanation(tmdb_id: number, text: string) {
+  return { tmdb_id, text, based_on: [100], cached: false };
+}
+
+test("the top pick says why you'll like it", async () => {
+  rated(10);
+  answers[REC_LIST] = list([3, 94], [1, 91]);
+  answers[`GET ${WHY}/3`] = explanation(3, "You gave Arrival 5 stars, and Moon is just as quiet.");
+  renderAt("/");
+  const top = await screen.findByRole("article", { name: "Moon" });
+  const why = await within(top).findByRole("region", { name: "Why you'll like it" });
+  expect(await within(why).findByText(/You gave Arrival 5 stars/)).toBeTruthy();
+  // Only the top pick asks; the grid does not.
+  expect(sent("GET", `${WHY}/1`)).toHaveLength(0);
+});
+
+test("why you'll like it shows a placeholder while it loads", async () => {
+  rated(10);
+  answers[`GET ${WHY}/1`] = () => new Promise(() => {});
+  renderAt("/movies/1");
+  const why = await screen.findByRole("region", { name: "Why you'll like it" });
+  expect(within(why).getByRole("status", { name: "Loading why you'll like it" })).toBeTruthy();
+  expect(why.getAttribute("aria-busy")).toBe("true");
+});
+
+test("the movie page says why you'll like it", async () => {
+  rated(10);
+  answers[`GET ${WHY}/1`] = explanation(1, "You gave Moon 5 stars.");
+  renderAt("/movies/1");
+  expect(await screen.findByText("You gave Moon 5 stars.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Why you'll like it" })).toBeTruthy();
+});
+
+test("with the ai service or Bedrock down, the page leaves it out and works", async () => {
+  rated(10);
+  answers[REC_LIST] = list([3, 94], [1, 91]);
+  answers[`GET ${WHY}/3`] = 503;
+  renderAt("/");
+  const top = await screen.findByRole("article", { name: "Moon" });
+  await vi.waitFor(() => expect(sent("GET", `${WHY}/3`)).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(within(top).queryByRole("heading", { name: "Why you'll like it" })).toBeNull(),
+  );
+  expect(within(top).getByRole("img", { name: "94% match" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Arrival/ })).toBeTruthy();
+});
+
+test("under 10 ratings there is no explanation and nothing is asked", async () => {
+  rated(7);
+  renderAt("/movies/1");
+  expect(await screen.findByRole("link", { name: "Rate 3 more" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Why you'll like it" })).toBeNull();
+  expect(sent("GET", `${WHY}/1`)).toHaveLength(0);
+});
+
+test("signed out, the movie page asks for no explanation", async () => {
+  signedOut();
+  renderAt("/movies/1");
+  expect(await screen.findByRole("heading", { name: "Arrival" })).toBeTruthy();
+  expect(sent("GET", `${WHY}/1`)).toHaveLength(0);
+});

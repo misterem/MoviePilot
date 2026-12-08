@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { MovieActions } from "../account/MovieActions";
 import { ApiError, useApi } from "../api";
 import { MovieMatch } from "../recommendations/Match";
+import { WhyYoullLikeIt } from "../recommendations/WhyYoullLikeIt";
 import { usePageTitle } from "../usePageTitle";
 import { MISSING, outOfTen, runtime } from "./format";
 import { Poster } from "./Poster";
@@ -73,6 +74,7 @@ function Movie({ id }: { id: string }) {
         </div>
         <MovieActions tmdbId={movie.tmdb_id} />
         <p className="movie-overview">{movie.overview ?? "No description yet."}</p>
+        <WhyYoullLikeIt tmdbId={movie.tmdb_id} level="h2" />
         <dl className="credits">
           {movie.director && (
             <>
