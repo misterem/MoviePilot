@@ -1,4 +1,5 @@
 import hashlib
+import os
 from datetime import UTC, datetime, timedelta
 
 import httpx2
@@ -10,6 +11,8 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from recommender.main import create_app
+from recommender.mf import Model, save_model
+from recommender.model_file import reload_model
 from recommender.models import DIMENSIONS, MovieVector, Recommendation, TasteProfile
 from recommender.users_ratings import UsersRatingsClient
 from recommender.vectors import recenter, save_embedding
@@ -66,6 +69,12 @@ def token(user_id: int, secret: str = JWT_SECRET, **changes) -> str:
 def recommender_secrets(monkeypatch):
     monkeypatch.setenv("JWT_SECRET", JWT_SECRET)
     monkeypatch.setenv("INTERNAL_SECRET", INTERNAL_SECRET)
+
+
+@pytest.fixture(autouse=True)
+def no_model(monkeypatch, tmp_path):
+    """No v2 model file unless a test writes one (see `use_model`)."""
+    monkeypatch.setenv("MODEL_PATH", str(tmp_path / "models" / "collaborative.npz"))
 
 
 @pytest.fixture
@@ -153,3 +162,17 @@ def recompute(internal):
         return response
 
     return send
+
+
+@pytest.fixture
+def use_model():
+    """Writes a model file where the recommender looks for it, and loads it as a restart would
+    (tests of the start-up itself call `_start_up`)."""
+
+    def write(model: Model) -> None:
+        path = os.environ["MODEL_PATH"]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        save_model(path, model, {})
+        reload_model()
+
+    return write

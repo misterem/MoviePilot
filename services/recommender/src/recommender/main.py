@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from moviepilot_common import Settings, create_base_app, make_engine
 
 from . import profiles, recommendations
+from .model_file import reload_model
 from .profiles import recompute_missing
 from .users_ratings import UsersRatingsClient
 from .vectors import catalog_vectors
@@ -44,6 +45,7 @@ def _start_up(engine: Engine) -> None:
             # Takes about a second; done now rather than in the first recompute, which
             # users-ratings waits at most a second for.
             catalog_vectors(session)
+            reload_model()  # Logs whether the v2 model is there.
             # Lists stored before a method existed get it.
             if rebuilt := recompute_missing(session):
                 logger.info("rebuilt %d lists missing a method", rebuilt)

@@ -606,6 +606,11 @@ h2 {
   gap: 0.875rem;
 }
 
+/* The movie page: the toggle sits right under the match. */
+.movie-match .chips {
+  margin-top: 0.5rem;
+}
+
 .match-label {
   color: var(--bulb);
   font-weight: 600;

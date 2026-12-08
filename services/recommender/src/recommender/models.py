@@ -9,10 +9,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 # Titan Text Embeddings V2 gives 256, 512 or 1,024 numbers per text; more keeps more detail.
 DIMENSIONS = 1024
 MODEL_VERSION = "v1-content"
-# Ways to score movies, each with its own list. "predicted": the stars the user would likely
-# give, from the rated movies most like the movie. "similarity": the movie's rank in the catalog
-# by likeness to the user's profile. The first is the default.
-Method = Literal["predicted", "similarity"]
+# Ways to score movies, each with its own list. "collaborative" (v2): the stars the user would
+# likely give, from a model trained on MovieLens users' ratings; only while the model file is
+# there. "predicted": the stars the user would likely give, from the rated movies most like the
+# movie. "similarity": the movie's rank in the catalog by likeness to the user's profile. The
+# first one available is the default.
+Method = Literal["collaborative", "predicted", "similarity"]
 METHODS: tuple[Method, ...] = get_args(Method)
 
 

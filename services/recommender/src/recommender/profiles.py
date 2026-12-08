@@ -17,7 +17,9 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
 from .auth import MAX_ID, UserId, require_internal_secret
-from .models import METHODS, MODEL_VERSION, Recommendation, TasteProfile
+from .mf import Model, predict_catalog
+from .model_file import available_methods, current_model
+from .models import MODEL_VERSION, Method, Recommendation, TasteProfile
 from .taste import (
     predicted_percentages,
     predicted_ranks,
@@ -80,25 +82,14 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int], as_of: da
     if taken is None:
         return False
     ids, vectors = catalog_vectors(session)
-    # Movies not embedded (not in the catalog, or the job has not reached them) are left out.
-    rows = np.flatnonzero(np.isin(ids, list(ratings)))
-    stars = np.array([ratings[int(ids[row])] for row in rows])
-    profile = taste_vector(list(zip(vectors[rows], stars, strict=True)))
+    model = current_model()
+    profile, lists = score_catalog(ids, vectors, ratings, model)
     session.execute(
         update(TasteProfile).where(TasteProfile.user_id == user_id).values(vector=profile)
     )
     session.execute(delete(Recommendation).where(Recommendation.user_id == user_id))
     if profile is None:
         return True
-    # "similarity": how alike each movie is to the profile, as a rank in the catalog.
-    to_profile = vectors @ profile
-    # "predicted": stars predicted from the rated movies most like it.
-    predicted = _predict(vectors, rows, stars)
-    lists = {
-        "predicted": (predicted_percentages(predicted), predicted_ranks(predicted, to_profile)),
-        "similarity": (similarity_percentages(to_profile), similarity_ranks(to_profile)),
-    }
-    assert tuple(lists) == METHODS
     now = datetime.now(UTC)
     session.execute(
         insert(Recommendation),
@@ -109,14 +100,52 @@ def recompute(session: Session, user_id: int, ratings: dict[int, int], as_of: da
                 "tmdb_id": tmdb_id,
                 "match_pct": int(pct),
                 "rank": int(rank),
-                "model_version": MODEL_VERSION,
+                "model_version": model.version if method == "collaborative" else MODEL_VERSION,
                 "computed_at": now,
             }
-            for method, (percentages, ranks) in lists.items()
-            for tmdb_id, pct, rank in zip(ids.tolist(), percentages, ranks, strict=True)
+            for method, (scores, ranks) in lists.items()
+            for tmdb_id, pct, rank in zip(
+                ids.tolist(), percentages(method, scores), ranks, strict=True
+            )
         ],
     )
     return True
+
+
+def score_catalog(
+    ids: np.ndarray, vectors: np.ndarray, ratings: dict[int, int], model: Model | None
+) -> tuple[np.ndarray | None, dict[Method, tuple[np.ndarray, np.ndarray]]]:
+    """The user's profile, and for each method a score and a rank (1 = best) for every movie in
+    `ids`. The score is predicted stars, or for "similarity" the likeness to the profile. No
+    profile (no rated movie has a vector): (None, {}). Without a model, no "collaborative".
+
+    The service's recompute and the training command's holdout comparison both use this."""
+    # Movies not embedded (not in the catalog, or the job has not reached them) are left out.
+    rows = np.flatnonzero(np.isin(ids, list(ratings)))
+    stars = np.array([ratings[int(ids[row])] for row in rows])
+    profile = taste_vector(list(zip(vectors[rows], stars, strict=True)))
+    if profile is None:
+        return None, {}
+    # "similarity": how alike each movie is to the profile.
+    to_profile = vectors @ profile
+    # "predicted": stars predicted from the rated movies most like it.
+    predicted = _predict(vectors, rows, stars)
+    lists: dict[Method, tuple[np.ndarray, np.ndarray]] = {}
+    if model is not None:
+        # "collaborative": stars predicted by the v2 model from all the user's ratings; movies it
+        # knows too little about keep their "predicted" stars.
+        collaborative = predict_catalog(model, ids, ratings, fallback=predicted)
+        lists["collaborative"] = (collaborative, predicted_ranks(collaborative, to_profile))
+    lists["predicted"] = (predicted, predicted_ranks(predicted, to_profile))
+    lists["similarity"] = (to_profile, similarity_ranks(to_profile))
+    return profile, lists
+
+
+def percentages(method: Method, scores: np.ndarray) -> np.ndarray:
+    """Match % from a method's scores."""
+    if method == "similarity":
+        return similarity_percentages(scores)
+    return predicted_percentages(scores)
 
 
 # Movies predicted at a time. All at once, a user who rated thousands of movies would need a
@@ -158,16 +187,26 @@ def recompute_all(session: Session, user_ids: Sequence[int] | None = None) -> in
 
 
 def recompute_missing(session: Session) -> int:
-    """Rebuilds the profiles whose stored lists lack a method, e.g. lists stored before that
-    method existed. The recommender runs this when it starts. Returns how many."""
+    """Rebuilds the profiles whose stored lists lack a method available now (e.g. stored before
+    the method existed, or before the model file arrived), or whose collaborative list came from
+    another model. The recommender runs this when it starts. Returns how many."""
+    methods = available_methods()
     complete = (
         select(Recommendation.user_id)
+        .where(Recommendation.method.in_(methods))
         .group_by(Recommendation.user_id)
-        .having(func.count(func.distinct(Recommendation.method)) == len(METHODS))
+        .having(func.count(func.distinct(Recommendation.method)) == len(methods))
     )
+    stale = select(Recommendation.user_id).where(Recommendation.method == "collaborative")
+    model = current_model()
+    if model is not None:
+        stale = stale.where(Recommendation.model_version != model.version)
     user_ids = session.scalars(
-        select(TasteProfile.user_id).where(
-            TasteProfile.vector.is_not(None), TasteProfile.user_id.not_in(complete)
+        select(TasteProfile.user_id)
+        .where(
+            TasteProfile.vector.is_not(None),
+            TasteProfile.user_id.not_in(complete) | TasteProfile.user_id.in_(stale),
         )
+        .order_by(TasteProfile.user_id)
     ).all()
     return recompute_all(session, user_ids)

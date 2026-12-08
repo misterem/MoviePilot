@@ -4,6 +4,12 @@ import type { Method } from "./types";
 /** The toggle's options, the default first. */
 export const METHODS: { value: Method; label: string; about: string }[] = [
   {
+    value: "collaborative",
+    label: "People like you",
+    about:
+      "How many stars you would likely give it, learned from millions of ratings by people whose taste is like yours.",
+  },
+  {
     value: "predicted",
     label: "Predicted rating",
     about:
@@ -17,6 +23,12 @@ export const METHODS: { value: Method; label: string; about: string }[] = [
 ];
 
 const KEY = "moviepilot.match-method";
+
+/** The query for a method. "collaborative" leaves it out: the recommender then uses it while its
+ * model is loaded, and "predicted" otherwise, and says which in the answer. */
+export function methodQuery(method: Method): string {
+  return method === "collaborative" ? "" : `method=${method}`;
+}
 
 function stored(): Method {
   try {

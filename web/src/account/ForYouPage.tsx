@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, useApi } from "../api";
 import { MovieCard } from "../movies/MovieCard";
@@ -7,7 +7,8 @@ import { MISSING, outOfTen, runtime } from "../movies/format";
 import { Poster } from "../movies/Poster";
 import type { MovieDetail, MoviePageResult, MovieSummary } from "../movies/types";
 import { MatchTicket } from "../recommendations/Match";
-import { METHODS, useMatchMethod } from "../recommendations/method";
+import { METHODS, methodQuery, useMatchMethod } from "../recommendations/method";
+import { MethodToggle, shownMethod } from "../recommendations/MethodToggle";
 import { WhyYoullLikeIt } from "../recommendations/WhyYoullLikeIt";
 import {
   RECOMMENDER,
@@ -51,33 +52,42 @@ export function ForYouPage() {
 /** The toggle between methods, and the list of the one picked. */
 function ForYouLists({ userId, ratingCount }: { userId: number; ratingCount: number }) {
   const [method, setMethod] = useMatchMethod();
+  // Without the v2 model, "People like you" gets the "predicted" list: that button is hidden.
+  const [served, setServed] = useState<Method>();
+  const shown = shownMethod(method, served);
   return (
     <>
-      <div className="chips" role="group" aria-label="Match by">
-        {METHODS.map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            className="chip"
-            aria-pressed={value === method}
-            onClick={() => setMethod(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <p className="quiet method-about">{METHODS.find((m) => m.value === method)?.about}</p>
+      <MethodToggle shown={shown} modelMissing={served === "predicted"} onChoose={setMethod} />
+      <p className="quiet method-about">{METHODS.find((m) => m.value === shown)?.about}</p>
       {/* A new rating or another method gives a new list. */}
-      <ForYouList key={`${ratingCount}-${method}`} userId={userId} method={method} />
+      <ForYouList
+        key={`${ratingCount}-${method}`}
+        userId={userId}
+        method={method}
+        onServed={method === "collaborative" ? setServed : undefined}
+      />
     </>
   );
 }
 
-function ForYouList({ userId, method }: { userId: number; method: Method }) {
+function ForYouList({
+  userId,
+  method,
+  onServed,
+}: {
+  userId: number;
+  method: Method;
+  onServed?: (method: Method) => void;
+}) {
   const { answers } = useAccount();
+  const query = methodQuery(method);
   const list = useApi<RecommendationList>(
-    `${RECOMMENDER}/${userId}?limit=${LIST_SIZE}&method=${method}`,
+    `${RECOMMENDER}/${userId}?limit=${LIST_SIZE}${query ? `&${query}` : ""}`,
   );
+  const servedMethod = list.data?.method;
+  useEffect(() => {
+    if (servedMethod) onServed?.(servedMethod);
+  }, [servedMethod, onServed]);
   // The list leaves out rated movies; this also covers a rating made since it was computed.
   const rated = new Set(answers?.ratings.map((r) => r.tmdb_id));
   const items = list.data?.items.filter((item) => !rated.has(item.tmdb_id)) ?? [];
