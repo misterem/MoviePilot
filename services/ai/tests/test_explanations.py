@@ -53,6 +53,19 @@ def test_an_explanation_is_grounded_in_the_movie_and_the_nearest_rated_movies(
     assert recommender.cookies[0].startswith("session=")
 
 
+def test_each_point_of_the_answer_is_a_line_of_the_text(as_user, explainer):
+    explainer.answer = "<point>You gave Arrival 5 stars.</point>\n<point>It is quiet too.</point>"
+    dana = as_user(DANA)
+    lines = "You gave Arrival 5 stars.\nIt is quiet too."
+    assert dana.get(PATH).json()["text"] == lines
+    assert dana.get(PATH).json() == {  # Stored that way too.
+        "tmdb_id": EX_MACHINA,
+        "text": lines,
+        "based_on": [ARRIVAL, HER, MOON],
+        "cached": True,
+    }
+
+
 def test_a_disliked_neighbour_is_given_as_one(as_user, explainer, recommender):
     recommender.neighbours.append({"tmdb_id": SAW, "stars": 1, "similarity": 0.6})
     as_user(DANA).get(PATH)

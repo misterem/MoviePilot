@@ -125,6 +125,7 @@ class FakeExplainer:
         self.down = False
         self.delay = 0.0
         self.during: Callable[[], None] = lambda: None
+        self.answer: str | None = None  # Instead of the numbered one.
 
     def explain(self, system: str, user: str) -> Generation:
         self.during()
@@ -132,7 +133,7 @@ class FakeExplainer:
         if self.down:
             raise ExplanationUnavailable("ThrottlingException")
         self.prompts.append((system, user))
-        text = f"You gave Arrival 5 stars. Explanation number {len(self.prompts)}."
+        text = self.answer or f"You gave Arrival 5 stars. Explanation number {len(self.prompts)}."
         return Generation(text=text, model=self.model, input_tokens=700, output_tokens=40)
 
 

@@ -1,4 +1,12 @@
-from ai.prompt import CAST_SHOWN, grounding_key, prompt_facts, user_message
+from ai.prompt import (
+    CAST_SHOWN,
+    PROMPT_VERSION,
+    SYSTEM,
+    as_lines,
+    grounding_key,
+    prompt_facts,
+    user_message,
+)
 
 MOVIE = {
     "title": "Ex Machina",
@@ -60,3 +68,18 @@ def test_the_traced_facts_are_those_the_prompt_uses():
     assert set(facts) == {"title", "year", "genres", "cast", "overview"}
     assert len(facts["cast"]) == CAST_SHOWN
     assert "cast" not in prompt_facts(movie, cast=False)
+
+
+def test_each_sentence_is_asked_for_in_its_own_tag():
+    # The page shows each line as a bullet. Version 5 makes the one-line answers again.
+    assert "<point>" in SYSTEM
+    assert PROMPT_VERSION == 5
+
+
+def test_the_points_become_one_line_each():
+    answer = "<point>You gave Moon 5 stars.</point>\n<point> It is just as quiet. </point>"
+    assert as_lines(answer) == "You gave Moon 5 stars.\nIt is just as quiet."
+
+
+def test_an_answer_without_tags_is_kept_as_it_is():
+    assert as_lines("You gave Moon 5 stars. It is quiet.") == "You gave Moon 5 stars. It is quiet."

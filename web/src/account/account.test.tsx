@@ -568,6 +568,18 @@ test("the movie page says why you'll like it", async () => {
   expect(screen.getByRole("heading", { name: "Why you'll like it" })).toBeTruthy();
 });
 
+test("each sentence of the explanation is its own bullet, after a sparkle", async () => {
+  rated(10);
+  answers[`GET ${WHY}/1`] = explanation(1, "You gave Moon 5 stars.\n\nIt is just as quiet.\n");
+  renderAt("/movies/1");
+  const why = await screen.findByRole("region", { name: "Why you'll like it" });
+  const points = await within(why).findAllByRole("listitem");
+  expect(points.map((p) => p.textContent)).toEqual(["You gave Moon 5 stars.", "It is just as quiet."]);
+  // Decoration only: the heading is read as its words alone.
+  const sparkle = within(why).getByRole("heading").querySelector("svg");
+  expect(sparkle?.getAttribute("aria-hidden")).toBe("true");
+});
+
 test("with the ai service or Bedrock down, the page leaves it out and works", async () => {
   rated(10);
   answers[REC_LIST] = list([3, 94], [1, 91]);

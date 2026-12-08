@@ -671,14 +671,29 @@ h2 {
 
 /* "Why you'll like it": plain text, not yellow; it explains, it is not a score. */
 .why-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   margin: 0;
   font-size: 1.125rem;
   font-weight: 700;
 }
 
-.why-text {
+.why-icon {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  fill: currentColor;
+}
+
+.why-points {
   max-width: 62ch;
-  margin: 0.25rem 0 0;
+  margin: 0.35rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.why-points li + li {
+  margin-top: 0.3rem;
 }
 
 .why-loading {
