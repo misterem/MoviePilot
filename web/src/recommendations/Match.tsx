@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { useAccount } from "../account/AccountProvider";
 import { RATINGS_FOR_A_LIST } from "../account/types";
 import { useApi } from "../api";
 import { methodQuery, useMatchMethod } from "./method";
-import { RECOMMENDER, type Match } from "./types";
+import { MethodToggle, shownMethod } from "./MethodToggle";
+import { RECOMMENDER, type Match, type Method } from "./types";
 
 /** The match % as a yellow ticket stub: personal, like the user's stars. */
 export function MatchTicket({ pct, size }: { pct: number; size: "small" | "medium" | "large" }) {
@@ -32,20 +34,35 @@ export function MovieMatch({ tmdbId }: { tmdbId: number }) {
   return <LoadedMatch key={`${rated}-${stars}`} userId={user.id} tmdbId={tmdbId} />;
 }
 
-/** By the method picked on "For you". */
+/** By the method picked here or on "For you": one choice, remembered for both. */
 function LoadedMatch({ userId, tmdbId }: { userId: number; tmdbId: number }) {
-  const [method] = useMatchMethod();
+  const [method, setMethod] = useMatchMethod();
+  // Kept across methods: whether the v2 model is missing, learnt from the first answer.
+  const [served, setServed] = useState<Method>();
   const query = methodQuery(method);
   const { data } = useApi<Match>(
     `${RECOMMENDER}/${userId}/movies/${tmdbId}${query ? `?${query}` : ""}`,
   );
-  if (!data) return null;
+  const servedMethod = method === "collaborative" ? data?.method : undefined;
+  if (servedMethod && servedMethod !== served) setServed(servedMethod);
+  // The last answer stays up while another method's loads, so the buttons do not jump.
+  const [last, setLast] = useState<Match>();
+  if (data && data !== last) setLast(data);
+  const shown = data ?? last;
+  if (!shown) return null;
   return (
-    <div className="match-row">
-      <MatchTicket pct={data.match_pct} size="large" />
-      <span className="match-label" aria-hidden="true">
-        your match
-      </span>
+    <div className="movie-match">
+      <div className="match-row">
+        <MatchTicket pct={shown.match_pct} size="large" />
+        <span className="match-label" aria-hidden="true">
+          your match
+        </span>
+      </div>
+      <MethodToggle
+        shown={shownMethod(method, servedMethod ?? served)}
+        modelMissing={served === "predicted"}
+        onChoose={setMethod}
+      />
     </div>
   );
 }

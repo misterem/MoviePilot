@@ -468,6 +468,40 @@ test("the movie page shows the match from 10 ratings", async () => {
   expect(screen.getByText("your match")).toBeTruthy();
 });
 
+test("the movie page switches the method too, and for you follows it", async () => {
+  rated(10);
+  answers[`GET ${REC}/movies/1`] = (url: URL) =>
+    url.searchParams.get("method") === "similarity"
+      ? { tmdb_id: 1, match_pct: 64, method: "similarity" }
+      : { tmdb_id: 1, match_pct: 87, method: "collaborative" };
+  renderAt("/movies/1");
+  expect(await screen.findByRole("img", { name: "87% match" })).toBeTruthy();
+  const methods = screen.getByRole("group", { name: "Match by" });
+  const pressed = within(methods).getByRole("button", { name: "People like you" });
+  expect(pressed.getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(within(methods).getByRole("button", { name: "Similarity" }));
+  expect(await screen.findByRole("img", { name: "64% match" })).toBeTruthy();
+  expect(sent("GET", `${REC}/movies/1`).at(-1)?.search).toBe("?method=similarity");
+
+  cleanup();
+  answers[REC_LIST] = listOf("similarity", [2, 99]);
+  renderAt("/");
+  expect(await screen.findByRole("article", { name: "Her" })).toBeTruthy();
+  expect(sent("GET", REC).at(-1)?.search).toContain("method=similarity");
+});
+
+test("the movie page hides people like you without the v2 model", async () => {
+  rated(10);
+  answers[`GET ${REC}/movies/1`] = { tmdb_id: 1, match_pct: 80, method: "predicted" };
+  renderAt("/movies/1");
+  expect(await screen.findByRole("img", { name: "80% match" })).toBeTruthy();
+  const methods = screen.getByRole("group", { name: "Match by" });
+  expect(within(methods).queryByRole("button", { name: "People like you" })).toBeNull();
+  const predicted = within(methods).getByRole("button", { name: "Predicted rating" });
+  expect(predicted.getAttribute("aria-pressed")).toBe("true");
+});
+
 test("the movie page asks for more ratings before showing a match", async () => {
   rated(7);
   renderAt("/movies/1");

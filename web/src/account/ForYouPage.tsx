@@ -8,6 +8,7 @@ import { Poster } from "../movies/Poster";
 import type { MovieDetail, MoviePageResult, MovieSummary } from "../movies/types";
 import { MatchTicket } from "../recommendations/Match";
 import { METHODS, methodQuery, useMatchMethod } from "../recommendations/method";
+import { MethodToggle, shownMethod } from "../recommendations/MethodToggle";
 import { WhyYoullLikeIt } from "../recommendations/WhyYoullLikeIt";
 import {
   RECOMMENDER,
@@ -53,23 +54,10 @@ function ForYouLists({ userId, ratingCount }: { userId: number; ratingCount: num
   const [method, setMethod] = useMatchMethod();
   // Without the v2 model, "People like you" gets the "predicted" list: that button is hidden.
   const [served, setServed] = useState<Method>();
-  const shown = method === "collaborative" && served === "predicted" ? "predicted" : method;
-  const options = METHODS.filter((m) => m.value !== "collaborative" || served !== "predicted");
+  const shown = shownMethod(method, served);
   return (
     <>
-      <div className="chips" role="group" aria-label="Match by">
-        {options.map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            className="chip"
-            aria-pressed={value === shown}
-            onClick={() => setMethod(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <MethodToggle shown={shown} modelMissing={served === "predicted"} onChoose={setMethod} />
       <p className="quiet method-about">{METHODS.find((m) => m.value === shown)?.about}</p>
       {/* A new rating or another method gives a new list. */}
       <ForYouList
