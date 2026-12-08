@@ -67,6 +67,9 @@ def test_the_model_arrives_changes_and_goes(tmp_path, s3, s3_url):
     assert model.read_bytes() == b"model 1"
     assert sync(tmp_path, s3_url) == ""  # The same file: no restart needed.
 
+    # sync compares size and time to the second, and "model 2" is the same size: an upload in
+    # the same second as the copy would be skipped. Real uploads are minutes apart.
+    os.utime(model, (0, 0))
     s3.put_object(Bucket=BUCKET, Key="models/collaborative.npz", Body=b"model 2")
     assert sync(tmp_path, s3_url) == "changed"
     assert model.read_bytes() == b"model 2"
