@@ -22,7 +22,7 @@
 | Holdout | 10 % of MovieLens users, never trained on. Each with ≥ 20 catalog ratings: the earliest half (by time) folded in, rounded to whole stars like ours, the rest predicted. Also reported: only the first 10 folded in (our minimum) | A random split of ratings (users then are not new) |
 | Metrics | RMSE on the predicted ratings; precision@10: of the 10 best catalog movies not folded in, how many the user rated ≥ 4 later | |
 | v1 on the same holdout | Both v1 methods with the same code as the service, from the stored Titan vectors (similarity: precision only) | |
-| Rule | The training command saves the model only if v2 beats v1 "predicted" on both RMSE and precision@10 | Deciding by hand |
+| Rule | The training command saves the model only if v2 has a lower RMSE than v1 "predicted" and a higher precision@10 than both v1 methods | Deciding by hand |
 | Model file | `data/models/collaborative.npz` locally (not in git), mounted read-only into the recommender. In production S3 `models/`, uploaded by `infra/aws/put-model.sh`; boot and deploy copy it to the instance (the instance role can already read the bucket) | Inside the image (rebuilt for each model); loaded from S3 by the container (needs credentials in it) |
 | Missing or broken file | The recommender starts and logs it; v1 works as before; `?method=collaborative` answers 503 `model_missing`. A failed copy from S3 does not stop the boot | |
 | New model file | Lists are rebuilt when the recommender starts, for users missing the method or whose list came from another model version | |
@@ -39,3 +39,18 @@
 6. Train for real, compare, record the numbers here.
 7. Run it locally (a separate compose project on port 8081), with the model missing as the failure case.
 8. Contract, spec, roadmap, README.
+
+## Results
+Validation (18,711 users, half folded in; RMSE / precision@10): 64 factors with regularization 0.05: 0.827 / 0.105; 32 factors: 0.830 / 0.099; 64 factors with 0.1: 0.852 / 0.068 (loses to v1 similarity). Chosen: 64 factors, 0.05, 15 passes.
+
+Test (18,743 users), saved as `v2-mf-20261208-cca946aa`:
+
+| | Half: RMSE | Half: p@10 | First 10: RMSE | First 10: p@10 |
+|---|---|---|---|---|
+| v2 collaborative | **0.827** | **0.105** | **0.932** | **0.147** |
+| v1 predicted | 1.008 | 0.022 | 1.156 | 0.024 |
+| v1 similarity | | 0.067 | | 0.090 |
+| User's average | 1.011 | | 1.131 | |
+| Most-rated movies | | 0.149 | | 0.279 |
+
+Training took about 30 minutes and the whole run about 42, with a peak of about 2 GB. Known limit: the most-rated movies beat v2 on precision@10, since MovieLens users mostly rate popular films.
