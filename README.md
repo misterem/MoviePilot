@@ -64,7 +64,7 @@ Without Bedrock the site works as before; the explanation is left out.
 docker compose run --rm train   # about 40 minutes; needs about 3 GB of memory for Docker
 ```
 
-It trains on 80 % of the MovieLens users, compares v2 with v1 on 10 % it never saw, prints the results, and saves `data/models/collaborative.npz` only if v2 beats v1. Restart the recommender to load it (`docker compose restart recommender`); it then rebuilds every user's lists. Without the file, the site works as before and the button is hidden. To try other settings without saving: `docker compose run --rm train python -m recommender.train /data/ml-32m.zip --split validation --factors 32`.
+It trains on 80 % of the MovieLens users, compares v2 with v1 on 10 % it never saw, prints the results, and saves `data/models/collaborative.npz` only if v2 beats v1. Restart the recommender to load it (`docker compose restart recommender`); it then rebuilds every user's lists. Without the file, the site works as before and the button is hidden. To try other settings without saving: `docker compose run --rm train python -m recommender.train /data/ml-32m.zip --split validation --factors 32`. To compare rate feeds by simulating onboarding (about 25 minutes; `--no-v1` skips the slow v1 feed, 2 minutes): `docker compose run --rm train python -m recommender.feed_compare /data/ml-32m.zip --split test --users 1000`.
 
 On the deployed site: `infra/aws/put-model.sh` uploads the file to S3, and the next deploy or boot copies it to the instance (`--remove` takes it away again).
 

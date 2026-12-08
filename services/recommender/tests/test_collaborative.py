@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from recommender.main import _start_up
-from recommender.mf import MIN_RATINGS, Model, save_model
+from recommender.mf import MIN_RATINGS, Model
 from recommender.models import Recommendation
 
 from .test_recommendations import (
@@ -47,18 +47,6 @@ def genre_model(version: str = "test-v2") -> Model:
         regularization=0.01,
         version=version,
     )
-
-
-@pytest.fixture
-def use_model():
-    """Writes a model file where the recommender looks for it."""
-
-    def write(model: Model) -> None:
-        path = os.environ["MODEL_PATH"]
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        save_model(path, model, {})
-
-    return write
 
 
 @pytest.fixture

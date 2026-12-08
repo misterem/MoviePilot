@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from recommender.mf import Model
 from recommender.models import DIMENSIONS
 
 
@@ -99,3 +100,46 @@ def test_the_pool_reaches_past_the_most_popular_movies(add_movies, as_user, user
     picks = to_rate(as_user(DANA), limit=5)
     assert sorted(picks) == list(range(1001, 1006))
     assert np.all(np.array(picks) > 1000)
+
+
+def people_model() -> Model:
+    """What MovieLens users' ratings say about MOVIES: the people who like 1 like 6, and the
+    people who like 3 like 2. Nothing is known about the rest."""
+    ids = sorted(MOVIES)
+    factors = np.zeros((len(ids), 2), dtype=np.float32)
+    for movie, kind in {1: 0, 6: 0, 3: 1, 2: 1}.items():
+        factors[ids.index(movie), kind] = 1
+    return Model(
+        tmdb_ids=np.array(ids, dtype=np.int64),
+        factors=factors,
+        biases=np.zeros(len(ids), dtype=np.float32),
+        rating_counts=np.full(len(ids), 1000, dtype=np.int64),
+        average=3.5,
+        regularization=0.05,
+        version="test-feed",
+    )
+
+
+def rated_1_and_3(users_ratings, recompute):
+    users_ratings.answers["ratings"] = [
+        {"tmdb_id": m, "stars": s, "updated_at": "2026-12-06T10:00:00Z"}
+        for m, s in {1: 5, 3: 2}.items()
+    ]
+    recompute(DANA, {1: 5, 3: 2})
+
+
+def test_with_the_model_the_feed_asks_first_what_the_user_likely_loves(
+    catalog, as_user, users_ratings, recompute, use_model
+):
+    rated_1_and_3(users_ratings, recompute)  # Loved 1, disliked 3.
+    use_model(people_model())
+    # 6 first: people who like 1 like it, so the user has likely seen it. 2 is the most popular,
+    # but people who like 3 like it: it drops below 4 and 5, which the model knows nothing about.
+    assert to_rate(as_user(DANA), limit=4) == [6, 4, 5, 2]
+
+
+def test_without_the_model_the_feed_goes_by_the_movie_text(
+    catalog, as_user, users_ratings, recompute
+):
+    rated_1_and_3(users_ratings, recompute)
+    assert to_rate(as_user(DANA), limit=2) == [5, 6]

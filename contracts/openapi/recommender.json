@@ -346,7 +346,7 @@
           "recommendations"
         ],
         "summary": "To Rate",
-        "description": "Movies to ask the user about next, adapted to every answer so far. Works from 0 ratings.\n\nSkips every movie rated, answered \"haven't seen\" or on the watchlist, as users-ratings has\nthem now. Of the most popular of the rest, picks well-known ones unlike those answered.",
+        "description": "Movies to ask the user about next, adapted to every answer so far. Works from 0 ratings.\n\nSkips every movie rated, answered \"haven't seen\" or on the watchlist, as users-ratings has\nthem now. Of the most popular of the rest: with the v2 model and a rating, those it predicts\nthe user rates highest (people mostly watch what they expect to like, so these are likely\nseen); otherwise well-known ones unlike the movies answered.",
         "operationId": "to_rate_recommendations__user_id__to_rate_get",
         "security": [
           {

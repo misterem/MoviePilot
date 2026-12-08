@@ -7,6 +7,7 @@ from recommender.mf import (
     _rmse,
     fold_in,
     load_model,
+    pick_liked,
     predict_catalog,
     ridge,
     save_model,
@@ -166,3 +167,32 @@ def test_the_training_error_in_chunks_is_the_same_as_all_at_once(monkeypatch):
     whole = _rmse(*args)
     monkeypatch.setattr("recommender.mf.CHUNK", 7)
     assert _rmse(*args) == pytest.approx(whole)
+
+
+def axes_model(rows: list[int], factors: int = 4) -> Model:
+    """Movie i (tmdb_id i + 1) is the factor axis rows[i]: alike movies share an axis."""
+    matrix = np.zeros((len(rows), factors), dtype=np.float32)
+    matrix[np.arange(len(rows)), rows] = 1
+    return Model(
+        tmdb_ids=np.arange(1, len(rows) + 1, dtype=np.int64),
+        factors=matrix,
+        biases=np.zeros(len(rows), dtype=np.float32),
+        rating_counts=np.full(len(rows), 1000, dtype=np.int64),
+        average=3.5,
+        regularization=0.05,
+        version="axes",
+    )
+
+
+def test_the_liked_feed_asks_first_about_what_the_user_will_likely_rate_highest():
+    model = axes_model([0, 0, 1, 0, 1])  # 1 and 2 are liked by the same people, 3 and 5 by others
+    ratings = {1: 5, 3: 1}
+    # Candidates by popularity: 5 (like 3), 2 (like 1), 4 (like 1).
+    picks = pick_liked(model, ratings, np.array([5, 2, 4]), limit=2, weight=1)
+    assert picks == [1, 2]
+
+
+def test_without_a_usable_rating_there_is_no_liked_feed():
+    model = axes_model([0, 1])
+    assert pick_liked(model, {}, np.array([1, 2]), 2, 1) is None
+    assert pick_liked(model, {999: 5}, np.array([1, 2]), 2, 1) is None

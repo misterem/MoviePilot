@@ -1,4 +1,5 @@
 import hashlib
+import os
 from datetime import UTC, datetime, timedelta
 
 import httpx2
@@ -10,6 +11,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from recommender.main import create_app
+from recommender.mf import Model, save_model
 from recommender.models import DIMENSIONS, MovieVector, Recommendation, TasteProfile
 from recommender.users_ratings import UsersRatingsClient
 from recommender.vectors import recenter, save_embedding
@@ -159,3 +161,15 @@ def recompute(internal):
         return response
 
     return send
+
+
+@pytest.fixture
+def use_model():
+    """Writes a model file where the recommender looks for it."""
+
+    def write(model: Model) -> None:
+        path = os.environ["MODEL_PATH"]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        save_model(path, model, {})
+
+    return write

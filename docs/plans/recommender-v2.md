@@ -54,3 +54,16 @@ Test (18,743 users), saved as `v2-mf-20261208-cca946aa`:
 | Most-rated movies | | 0.149 | | 0.279 |
 
 Training took about 30 minutes and the whole run about 42, with a peak of about 2 GB. Known limit: the most-rated movies beat v2 on precision@10, since MovieLens users mostly rate popular films.
+
+## Rate feed and movie page (added after the first review of the PR)
+- The movie page gets the same three buttons as For you, sharing one remembered choice. A blend of the three was rejected: similarity is a rank, the other two are stars, and a blend would be a method the holdout never tested.
+- The rate feed was tested by simulating onboarding (`recommender.feed_compare`) on 1,000 test users: 5 movies at a time, a movie counts as seen if the user rated it in MovieLens, until 10 ratings.
+
+| Feed | Asked before 10 ratings (median / mean) | Reached 10 within 300 | Then v2 RMSE | Then v2 p@10 |
+|---|---|---|---|---|
+| v1: popular, unlike the movies answered | 80 / 123 | 799 | 0.959 | 0.137 |
+| v2: popular + most unsure | 130 / 156 | 719 | 0.925 | 0.200 |
+| **v2: popular + highest predicted stars** | **45 / 106** | **808** | 0.957 | 0.034 |
+
+Chosen: highest predicted stars, the user's choice. It fails the precision@10 part of the rule set before the run, mostly because it asks about the movies that count as hits, which then leave the list. The unsure feed was removed. The validation run (2,000 users, v1 and popularity only) was stopped early to save time; the weight (1) was not tuned.
+

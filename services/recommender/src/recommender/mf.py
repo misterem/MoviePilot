@@ -21,6 +21,9 @@ logger = logging.getLogger(__name__)
 # A movie with fewer MovieLens ratings than this has factors learned from too little: its
 # prediction comes from the fallback (v1's predicted stars) instead.
 MIN_RATINGS = 20
+# The rate feed: how much the stars the model predicts for a movie count next to its popularity
+# (both 0 to 1). Checked by simulating onboarding on MovieLens users (`recommender.feed_compare`).
+FEED_WEIGHT = 1.0
 
 
 class Model(NamedTuple):
@@ -104,11 +107,37 @@ def _left_out(model, rows, stars, weights, bias, inverse) -> np.ndarray:
     """Each rated movie's prediction from the other ratings, without solving again: for this
     kind of fit, leaving rating i out changes its fitted value to (fit − h × target) / (1 − h),
     where h is how much rating i pulls on its own fit."""
-    design = np.hstack([model.factors[rows], np.ones((len(rows), 1))]).astype(np.float64)
+    design = _design(model, rows)
     pull = np.einsum("ij,jk,ik->i", design, inverse, design)
     targets = stars - model.average - model.biases[rows]
     fit = design @ np.append(weights, bias)
     return model.average + model.biases[rows] + (fit - pull * targets) / (1 - pull)
+
+
+def pick_liked(
+    model: Model, ratings: dict[int, float], candidates: np.ndarray, limit: int, weight: float
+) -> list[int] | None:
+    """The rate feed with v2, by the stars it predicts: which `candidates` (most popular first)
+    to ask about next, as indexes, best first. None without a rated movie the model can use.
+
+    A candidate scores its popularity plus `weight` × its predicted stars (both 0 to 1): people
+    mostly watch what they expect to like, so these are likely seen."""
+    rated_rows = _rows(model, np.array(list(ratings), dtype=np.int64))
+    usable = rated_rows >= 0
+    usable[usable] = model.rating_counts[rated_rows[usable]] >= MIN_RATINGS
+    if not usable.any():
+        return None
+    count = len(candidates)
+    neutral = np.full(count, model.average)
+    stars = predict_catalog(model, np.asarray(candidates, dtype=np.int64), ratings, neutral)
+    popularity = 1 - np.arange(count) / max(count, 1)
+    scores = popularity + weight * (stars - 1) / 4
+    return np.argsort(-scores, kind="stable")[:limit].tolist()
+
+
+def _design(model: Model, rows: np.ndarray) -> np.ndarray:
+    """Each movie's factors and a 1 for the bias, as in the fold-in fit."""
+    return np.hstack([model.factors[rows], np.ones((len(rows), 1))]).astype(np.float64)
 
 
 def _rows(model: Model, tmdb_ids: np.ndarray) -> np.ndarray:

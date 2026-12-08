@@ -11,6 +11,7 @@ from sqlalchemy import exists, select
 from moviepilot_common import ProblemError
 
 from .auth import MAX_ID, OwnUserId, session_cookie
+from .mf import FEED_WEIGHT, pick_liked
 from .model_file import current_model, default_method
 from .models import Method, MovieVector, Recommendation, TasteProfile
 from .profiles import SessionDep
@@ -236,7 +237,9 @@ def to_rate(
     """Movies to ask the user about next, adapted to every answer so far. Works from 0 ratings.
 
     Skips every movie rated, answered "haven't seen" or on the watchlist, as users-ratings has
-    them now. Of the most popular of the rest, picks well-known ones unlike those answered."""
+    them now. Of the most popular of the rest: with the v2 model and a rating, those it predicts
+    the user rates highest (people mostly watch what they expect to like, so these are likely
+    seen); otherwise well-known ones unlike the movies answered."""
     require_embeddings(session)
     answered = request.app.state.users_ratings.answered(token)
     has_vector = MovieVector.centered.is_not(None)
@@ -246,6 +249,14 @@ def to_rate(
         .order_by(MovieVector.popularity_rank, MovieVector.tmdb_id)
         .limit(POOL_SIZE)
     ).all()
+    model = current_model()
+    profile = session.get(TasteProfile, user_id)
+    if model is not None and profile is not None:
+        rated = {int(m): stars for m, stars in profile.ratings.items()}
+        ids = np.array([c.tmdb_id for c in candidates], dtype=np.int64)
+        picks = pick_liked(model, rated, ids, limit, FEED_WEIGHT)
+        if picks is not None:
+            return ToRateList(items=[ToRate(tmdb_id=int(ids[i])) for i in picks])
     answered_vectors = session.scalars(
         select(MovieVector.centered).where(has_vector, MovieVector.tmdb_id.in_(answered))
     ).all()
