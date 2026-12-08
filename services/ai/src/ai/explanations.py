@@ -17,9 +17,9 @@ from sqlalchemy.orm import Session
 
 from moviepilot_common import ProblemError, sessions
 
-from .llm import ExplanationUnavailable, cost
+from .llm import ExplanationUnavailable
 from .models import Explanation
-from .prompt import SYSTEM, grounding_key, user_message
+from .prompt import PROMPT_VERSION, SYSTEM, grounding_key, prompt_facts, user_message
 
 MAX_ID = 2**31 - 1
 TRACE_NAME = "why-youll-like-it"
@@ -72,46 +72,59 @@ def explain(
     if signed_in != user_id:
         raise ProblemError(403, "not_your_profile", "You can only see your own explanations")
 
+    # One trace per request. The two lookups are retrievers; the Claude call is traced by the
+    # Anthropic SDK as a generation inside it (see llm.py).
     with state.tracer.trace(TRACE_NAME, user_id, {"tmdb_id": tmdb_id}) as trace:
-        with state.tracer.span("neighbours", input={"tmdb_id": tmdb_id}) as span:
+        with state.tracer.span(
+            "retrieve-similar-rated-movies", as_type="retriever", input={"tmdb_id": tmdb_id}
+        ) as span:
             neighbours = state.recommender.neighbours(user_id, tmdb_id, token)
             span.update(output=neighbours)
-        with state.tracer.span("movie text", input={"tmdb_id": tmdb_id}) as span:
+        with state.tracer.span(
+            "fetch-movie-details",
+            as_type="retriever",
+            input={"tmdb_id": tmdb_id, "rated": [n["tmdb_id"] for n in neighbours]},
+        ) as span:
             movie = state.catalog.movie(tmdb_id)
             details = state.catalog.movies([n["tmdb_id"] for n in neighbours])
-            span.update(output={"movie": movie, "rated": details})
+            span.update(
+                output={
+                    "movie": prompt_facts(movie),
+                    "rated": [prompt_facts(d, cast=False) for d in details.values()],
+                }
+            )
+        trace.update(input={"tmdb_id": tmdb_id, "title": movie["title"]})
         rated = [n for n in neighbours if n["tmdb_id"] in details]
         if not rated:
+            trace.update(level="WARNING", status_message="no rated movie to base it on")
             raise ProblemError(503, "explanation_unavailable", "Nothing to base it on yet")
         message = user_message(movie, [(details[n["tmdb_id"]], n["stars"]) for n in rated])
         based_on = [n["tmdb_id"] for n in rated]
         explainer = state.explainer
         key = grounding_key(explainer.model, message)
+        context = {
+            "based_on": based_on,
+            "model": explainer.model,
+            "prompt_version": PROMPT_VERSION,
+        }
 
         stored = session.get(Explanation, (user_id, tmdb_id, key))
         if stored is not None:
-            trace.update(output=stored.text, metadata={"cached": True})
+            trace.update(output=stored.text, metadata=context | {"cached": True})
             return ExplanationOut(
                 tmdb_id=tmdb_id, text=stored.text, based_on=stored.based_on, cached=True
             )
 
         _check_limit(session, user_id, state.settings.explanations_per_hour)
-        prompt = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": message}]
-        with state.tracer.span(
-            "claude", as_type="generation", model=explainer.model, input=prompt
-        ) as generation:
-            try:
-                result = explainer.explain(SYSTEM, message)
-            except ExplanationUnavailable as error:
-                generation.update(level="ERROR", status_message=str(error))
-                raise ProblemError(
-                    503, "explanation_unavailable", "No explanation right now"
-                ) from None
-            generation.update(
-                output=result.text,
-                usage_details={"input": result.input_tokens, "output": result.output_tokens},
-                cost_details=cost(result),
+        try:
+            result = explainer.explain(SYSTEM, message)
+        except ExplanationUnavailable as error:
+            trace.update(
+                level="ERROR",
+                status_message=f"Bedrock: {error}",
+                metadata=context | {"cached": False},
             )
+            raise ProblemError(503, "explanation_unavailable", "No explanation right now") from None
         session.execute(
             insert(Explanation)
             .values(
@@ -125,7 +138,7 @@ def explain(
             .on_conflict_do_nothing()
         )
         session.commit()
-        trace.update(output=result.text, metadata={"cached": False})
+        trace.update(output=result.text, metadata=context | {"cached": False})
         return ExplanationOut(tmdb_id=tmdb_id, text=result.text, based_on=based_on, cached=False)
 
 

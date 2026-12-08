@@ -1,5 +1,6 @@
-"""Traces in Langfuse: one per request, with a span for each step and a generation for each
-Claude call (prompt, output, tokens, cost, latency). Without keys, nothing is sent.
+"""Traces in Langfuse: one per request, with an observation for each step. The Claude call
+inside it is traced by the Anthropic SDK through OpenTelemetry, which Langfuse also receives.
+Without keys, nothing is sent.
 
 Langfuse sends in the background, so a slow or unreachable Langfuse never slows or fails a
 request."""
@@ -25,7 +26,7 @@ class Tracer(Protocol):
     def span(
         self, name: str, *, as_type: str = "span", **fields: Any
     ) -> AbstractContextManager[Observation]:
-        """A step inside the current trace; `as_type="generation"` for a model call."""
+        """A step inside the current trace, e.g. `as_type="retriever"` for a lookup."""
 
 
 class _Nothing:

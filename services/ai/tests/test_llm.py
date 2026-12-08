@@ -85,3 +85,10 @@ def test_tracing_is_off_without_keys():
 def test_tracing_is_on_with_keys():
     tracer = make_tracer("pk-lf-test", "sk-lf-test", "http://127.0.0.1:9", "test")
     assert isinstance(tracer, LangfuseTracer)
+
+
+def test_the_sdk_traces_the_prompt_and_answer_and_sends_no_trace_headers_to_aws(monkeypatch):
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-token")
+    client = BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")._get_client()
+    assert client._open_telemetry["traces"]["content_mode"] == "content"
+    assert client._open_telemetry["propagation"] is False

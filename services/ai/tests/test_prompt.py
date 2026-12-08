@@ -1,5 +1,4 @@
-from ai.llm import Generation, cost
-from ai.prompt import grounding_key, user_message
+from ai.prompt import CAST_SHOWN, grounding_key, prompt_facts, user_message
 
 MOVIE = {
     "title": "Ex Machina",
@@ -46,7 +45,18 @@ def test_the_key_changes_with_the_grounding_and_the_model_only():
     assert key != grounding_key("model-a", user_message(MOVIE, [(ARRIVAL, 4)]))
 
 
-def test_cost_is_known_for_the_models_we_use_and_none_otherwise():
-    generation = Generation("x", "anthropic.claude-haiku-4-5", 1_000_000, 100_000)
-    assert cost(generation) == {"input": 1.0, "output": 0.5, "total": 1.5}
-    assert cost(Generation("x", "other", 1, 1)) is None
+def test_the_traced_facts_are_those_the_prompt_uses():
+    movie = {
+        "title": "Ex Machina",
+        "year": 2015,
+        "genres": ["Drama"],
+        "director": None,
+        "cast": [f"Actor {i}" for i in range(9)],
+        "overview": "A programmer tests a robot.",
+        "runtime": 108,
+        "poster_url": "https://example.org/p.jpg",
+    }
+    facts = prompt_facts(movie)
+    assert set(facts) == {"title", "year", "genres", "cast", "overview"}
+    assert len(facts["cast"]) == CAST_SHOWN
+    assert "cast" not in prompt_facts(movie, cast=False)

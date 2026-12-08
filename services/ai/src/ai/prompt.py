@@ -7,6 +7,8 @@ from collections.abc import Iterable
 # Raise when the wording below changes, so cached explanations are made again.
 PROMPT_VERSION = 4
 CAST_SHOWN = 5
+# The catalog fields the prompt uses. Rated movies are given all but the cast.
+PROMPT_FIELDS = ("title", "year", "genres", "director", "cast", "overview")
 
 SYSTEM = """You write the "Why you'll like it" note on a movie recommendation site.
 
@@ -53,6 +55,14 @@ def _rated_line(movie: dict, stars: int) -> str:
     if movie.get("overview"):
         line += f" Overview: {movie['overview']}"
     return line
+
+
+def prompt_facts(movie: dict, *, cast: bool = True) -> dict:
+    """The fields of catalog's details that go into the prompt, for the trace."""
+    facts = {f: movie[f] for f in PROMPT_FIELDS if movie.get(f) and (cast or f != "cast")}
+    if "cast" in facts:
+        facts["cast"] = facts["cast"][:CAST_SHOWN]
+    return facts
 
 
 def grounding_key(model: str, message: str) -> str:

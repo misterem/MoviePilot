@@ -8,6 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ai.models import Explanation
+from ai.prompt import PROMPT_FIELDS, PROMPT_VERSION
 
 # The same as in conftest.py, which tests cannot import.
 DANA, LEE = 1, 2
@@ -163,25 +164,34 @@ def test_every_explanation_is_traced(as_user, tracer):
     dana.get(PATH)
     [trace] = tracer.named("why-youll-like-it")
     assert trace["user_id"] == DANA
-    assert trace["input"] == {"tmdb_id": EX_MACHINA}
+    assert trace["input"] == {"tmdb_id": EX_MACHINA, "title": "Ex Machina"}
     assert trace["output"].startswith("You gave Arrival")
     assert trace["metadata"]["cached"] is False
-    [generation] = tracer.named("claude")
-    assert generation["type"] == "generation"
-    assert generation["model"] == "fake-claude"
-    assert "Ex Machina" in generation["input"][1]["content"]
-    assert generation["output"].startswith("You gave Arrival")
-    assert generation["usage_details"] == {"input": 700, "output": 40}
-    assert tracer.named("neighbours") and tracer.named("movie text")
+    assert trace["metadata"]["based_on"] == [ARRIVAL, HER, MOON]
+    assert trace["metadata"]["model"] == "fake-claude"
+    assert trace["metadata"]["prompt_version"] == PROMPT_VERSION
 
-    dana.get(PATH)  # Cached: traced, without a generation.
-    assert tracer.named("why-youll-like-it")[1]["metadata"]["cached"] is True
-    assert len(tracer.named("claude")) == 1
+    [similar] = tracer.named("retrieve-similar-rated-movies")
+    assert similar["type"] == "retriever"
+    assert [n["tmdb_id"] for n in similar["output"]] == [ARRIVAL, HER, MOON]
+    [details] = tracer.named("fetch-movie-details")
+    assert details["type"] == "retriever"
+    # Only what goes into the prompt, so the trace shows exactly what Claude was given.
+    assert set(details["output"]["movie"]) == set(PROMPT_FIELDS)
+    assert details["output"]["rated"][0] == {"title": "Arrival", "year": 2016}
+    assert [m["title"] for m in details["output"]["rated"]] == ["Arrival", "Her", "Moon"]
+    # The Claude call itself is traced by the Anthropic SDK (see llm.py), not here.
+    assert {o["type"] for o in tracer.observations} == {"trace", "retriever"}
+
+    dana.get(PATH)  # Cached: traced as such, still with what it is based on.
+    cached = tracer.named("why-youll-like-it")[1]
+    assert cached["metadata"]["cached"] is True
+    assert cached["metadata"]["based_on"] == [ARRIVAL, HER, MOON]
 
 
 def test_a_failed_call_is_traced_as_an_error(as_user, explainer, tracer):
     explainer.down = True
     as_user(DANA).get(PATH)
-    [generation] = tracer.named("claude")
-    assert generation["level"] == "ERROR"
-    assert "ThrottlingException" in generation["status_message"]
+    [trace] = tracer.named("why-youll-like-it")
+    assert trace["level"] == "ERROR"
+    assert "ThrottlingException" in trace["status_message"]

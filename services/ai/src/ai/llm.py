@@ -1,5 +1,8 @@
 """Claude on Amazon Bedrock, through the Anthropic SDK's Bedrock client (the `bedrock-mantle`
-Messages API). Tests use a fake with the same `explain` method."""
+Messages API). Tests use a fake with the same `explain` method.
+
+The SDK traces each call with OpenTelemetry, which Langfuse receives as a generation (prompt,
+answer, model, tokens; Langfuse prices them). Nothing is sent when tracing is off."""
 
 import logging
 import os
@@ -14,12 +17,9 @@ logger = logging.getLogger(__name__)
 MAX_TOKENS = 300
 # The page waits for this, so give up after one retry.
 TIMEOUT_SECONDS = 10
-# US dollars per million tokens (input, output), for the cost shown in Langfuse.
-PRICES = {
-    "anthropic.claude-haiku-4-5": (1.0, 5.0),
-    "anthropic.claude-sonnet-5": (2.0, 10.0),
-    "anthropic.claude-haiku-5-5": (0.1, 0.5),
-}
+# The prompt and the answer go into the trace too, so it shows exactly what Claude saw. No trace
+# headers are sent to AWS.
+OPEN_TELEMETRY = {"traces": {"content_mode": "content"}, "propagation": False}
 
 
 class ExplanationUnavailable(Exception):
@@ -38,17 +38,6 @@ class Explainer(Protocol):
     model: str
 
     def explain(self, system: str, user: str) -> Generation: ...
-
-
-def cost(generation: Generation) -> dict[str, float] | None:
-    if generation.model not in PRICES:
-        return None
-    per_input, per_output = PRICES[generation.model]
-    spent = {
-        "input": generation.input_tokens * per_input / 1e6,
-        "output": generation.output_tokens * per_output / 1e6,
-    }
-    return {key: round(value, 8) for key, value in (spent | {"total": sum(spent.values())}).items()}
 
 
 class BedrockExplainer:
@@ -91,6 +80,9 @@ class BedrockExplainer:
                 if not os.environ.get(name):
                     os.environ.pop(name, None)
             self._client = AnthropicBedrockMantle(
-                aws_region=self._region, timeout=TIMEOUT_SECONDS, max_retries=1
+                aws_region=self._region,
+                timeout=TIMEOUT_SECONDS,
+                max_retries=1,
+                open_telemetry=OPEN_TELEMETRY,
             )
         return self._client
