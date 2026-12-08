@@ -1,0 +1,41 @@
+# Plan: Recommender v2 (roadmap feature 8)
+
+**Goal:** a third way to score movies, "collaborative": matrix factorization trained offline on MovieLens 32M, with a new user folded in from their ratings. It is compared with v1 on a MovieLens holdout and used only if it beats v1. The API gains only a new `?method=` value.
+
+**Out:** the ai service and "Why you'll like it" (feature 6), the agent (feature 7), more or newer movies.
+
+## Data (measured)
+- MovieLens 32M: 32.0 M ratings by 201 k users. All 5,000 catalog movies are in it, with 25.9 M ratings (81 %).
+- Ratings per catalog movie: median 1,693; 63 movies have 20 or fewer (the fewest: 1).
+
+## Choices
+
+| Choice | Chosen | Alternatives |
+|---|---|---|
+| Model | Rating = average + user bias + movie bias + user factors · movie factors, trained by alternating least squares (ALS) in NumPy, about 100 lines | Surprise's SVD (old, slow on 32 M ratings); `implicit` (for clicks, not stars); PyTorch (a large dependency) |
+| Training data | MovieLens ratings of catalog movies only | All 84 k movies (more work; our users rate only catalog movies) |
+| Size | Factors and regularization chosen on validation users (a separate 10 %). Model file about 1.5 MB | |
+| A new user (fold-in) | The same step as training: with the movie factors fixed, solve the user's factors and bias from their stars (a few ms). Our 1–5 stars are a subset of MovieLens' 0.5–5, used as they are | Retraining with the user (hours) |
+| Match % | Predicted stars clipped to 1–5, then the same scale as "predicted": 5 ★ → 99, 3 ★ → 50, 1 ★ → 1 | |
+| A rated movie's match | Predicted without its own rating (leave-one-out, in closed form) | Its own stars |
+| Thin movies | Under 20 MovieLens ratings: the movie's v1 "predicted" stars instead | Biases only (not personal) |
+| Holdout | 10 % of MovieLens users, never trained on. Each with ≥ 20 catalog ratings: the earliest half (by time) folded in, rounded to whole stars like ours, the rest predicted. Also reported: only the first 10 folded in (our minimum) | A random split of ratings (users then are not new) |
+| Metrics | RMSE on the predicted ratings; precision@10: of the 10 best catalog movies not folded in, how many the user rated ≥ 4 later | |
+| v1 on the same holdout | Both v1 methods with the same code as the service, from the stored Titan vectors (similarity: precision only) | |
+| Rule | The training command saves the model only if v2 beats v1 "predicted" on both RMSE and precision@10 | Deciding by hand |
+| Model file | `data/models/collaborative.npz` locally (not in git), mounted read-only into the recommender. In production S3 `models/`, uploaded by `infra/aws/put-model.sh`; boot and deploy copy it to the instance (the instance role can already read the bucket) | Inside the image (rebuilt for each model); loaded from S3 by the container (needs credentials in it) |
+| Missing or broken file | The recommender starts and logs it; v1 works as before; `?method=collaborative` answers 503 `model_missing`. A failed copy from S3 does not stop the boot | |
+| New model file | Lists are rebuilt when the recommender starts, for users missing the method or whose list came from another model version | |
+| API | `?method=collaborative`; `model_version` names the model | A new endpoint |
+| Default method | `collaborative` when the model is loaded, else `predicted`; the response says which | Keeping `predicted` as the API default |
+| UI | A third button on the For you toggle, same format; when the model is missing it is hidden and the default is used | |
+
+## Steps
+1. Fold-in and prediction math, tests first.
+2. Training and holdout comparison command (`docker compose run --rm train`), tests on small fixture data.
+3. Recompute stores the third list; `method` default; `model_missing`; rebuild at start.
+4. Model file: compose mount, S3 copy at boot and deploy, upload script.
+5. The third button on For you.
+6. Train for real, compare, record the numbers here.
+7. Run it locally (a separate compose project on port 8081), with the model missing as the failure case.
+8. Contract, spec, roadmap, README.

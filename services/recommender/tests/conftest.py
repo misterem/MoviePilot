@@ -68,6 +68,12 @@ def recommender_secrets(monkeypatch):
     monkeypatch.setenv("INTERNAL_SECRET", INTERNAL_SECRET)
 
 
+@pytest.fixture(autouse=True)
+def no_model(monkeypatch, tmp_path):
+    """No v2 model file unless a test writes one (see `use_model`)."""
+    monkeypatch.setenv("MODEL_PATH", str(tmp_path / "models" / "collaborative.npz"))
+
+
 @pytest.fixture
 def make_token():
     return token

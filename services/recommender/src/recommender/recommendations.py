@@ -11,6 +11,7 @@ from sqlalchemy import exists, select
 from moviepilot_common import ProblemError
 
 from .auth import MAX_ID, OwnUserId, session_cookie
+from .model_file import current_model, default_method
 from .models import Method, MovieVector, Recommendation, TasteProfile
 from .profiles import SessionDep
 from .taste import pick_to_rate
@@ -24,7 +25,11 @@ POOL_SIZE = 1000
 
 
 MethodQuery = Annotated[
-    Method, Query(description="How to score movies. Each method has its own list.")
+    Method | None,
+    Query(
+        description="How to score movies; each method has its own list. Left out: collaborative"
+        " while its model is loaded, else predicted. The response says which."
+    ),
 ]
 
 
@@ -88,6 +93,17 @@ def _profile_with_a_list(session: SessionDep, user_id: int) -> TasteProfile:
     return profile
 
 
+def _resolve(method: Method | None) -> Method:
+    """The method asked for, or the default; collaborative needs the v2 model file."""
+    if method is None:
+        return default_method()
+    if method == "collaborative" and current_model() is None:
+        raise ProblemError(
+            503, "model_missing", "This method is not available", "The v2 model is not loaded"
+        )
+    return method
+
+
 def _require_list(session: SessionDep, user_id: int, method: Method) -> None:
     """A list for this method may be missing, e.g. stored before the method existed and not yet
     rebuilt. That is not the same as having rated every movie."""
@@ -100,17 +116,21 @@ def _require_list(session: SessionDep, user_id: int, method: Method) -> None:
     "",
     responses={
         409: {"description": "Fewer than 10 ratings"},
-        503: {"description": "No embeddings yet, none for the rated movies, or no list yet"},
+        503: {
+            "description": "No embeddings yet, none for the rated movies, no list yet, or the"
+            " collaborative method's model is not loaded"
+        },
     },
 )
 def recommendations(
     user_id: OwnUserId,
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    method: MethodQuery = "predicted",
+    method: MethodQuery = None,
 ) -> RecommendationList:
     """The "For you" list, read from what the last recompute stored."""
     profile = _profile_with_a_list(session, user_id)
+    method = _resolve(method)
     rated = [int(tmdb_id) for tmdb_id in profile.ratings]
     rows = session.scalars(
         select(Recommendation)
@@ -137,17 +157,21 @@ def recommendations(
     "/movies/{tmdb_id}",
     responses={
         409: {"description": "Fewer than 10 ratings"},
-        503: {"description": "No embeddings yet, none for the rated movies, or no list yet"},
+        503: {
+            "description": "No embeddings yet, none for the rated movies, no list yet, or the"
+            " collaborative method's model is not loaded"
+        },
     },
 )
 def movie_match(
     user_id: OwnUserId,
     tmdb_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     session: SessionDep,
-    method: MethodQuery = "predicted",
+    method: MethodQuery = None,
 ) -> Match:
     """The user's match % for one movie, rated or not."""
     _profile_with_a_list(session, user_id)
+    method = _resolve(method)
     row = session.get(Recommendation, (user_id, method, tmdb_id))
     if row is None:
         _require_list(session, user_id, method)
