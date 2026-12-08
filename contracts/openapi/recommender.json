@@ -256,6 +256,90 @@
         }
       }
     },
+    "/recommendations/{user_id}/movies/{tmdb_id}/neighbours": {
+      "get": {
+        "tags": [
+          "recommendations"
+        ],
+        "summary": "Neighbours",
+        "description": "The user's rated movies most like this one: what \"Why you'll like it\" is based on.",
+        "operationId": "neighbours_recommendations__user_id__movies__tmdb_id__neighbours_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tmdb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Tmdb Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "description": "How many liked movies",
+              "default": 3,
+              "title": "Limit"
+            },
+            "description": "How many liked movies"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NeighbourList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The movie has no embedding"
+          },
+          "409": {
+            "description": "Fewer than 10 ratings"
+          },
+          "503": {
+            "description": "No embeddings yet, or none for the rated movies"
+          }
+        }
+      }
+    },
     "/recommendations/{user_id}/to-rate": {
       "get": {
         "tags": [
@@ -386,6 +470,51 @@
           "method"
         ],
         "title": "Match"
+      },
+      "Neighbour": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          },
+          "stars": {
+            "type": "integer",
+            "title": "Stars"
+          },
+          "similarity": {
+            "type": "number",
+            "title": "Similarity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "stars",
+          "similarity"
+        ],
+        "title": "Neighbour"
+      },
+      "NeighbourList": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Neighbour"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "items"
+        ],
+        "title": "NeighbourList",
+        "description": "Liked movies (4\u20135 stars) most like it first; then, if one is closer than the least alike\nof those, the most alike disliked movie (1\u20132 stars). With nothing liked, the nearest rated\nmovies whatever their stars. The movie itself is left out."
       },
       "RatingIn": {
         "properties": {

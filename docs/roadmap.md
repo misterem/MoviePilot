@@ -9,7 +9,7 @@ The main flow is built and run locally first, then deployed, then the AI feature
 | 3 | Accounts and ratings | Local | Done |
 | 4 | Recommender v1 | Local | Done |
 | 5 | Deployment | AWS | Done |
-| 6 | "Why you'll like it" | Local + AWS | Not started |
+| 6 | "Why you'll like it" | Local + AWS | Done |
 | 7 | "What should I watch?" agent | Local + AWS | Not started |
 | 8 | Recommender v2 | Local + AWS | Not started |
 | 9 | Polish and rehearsal | AWS | Not started |

@@ -15,7 +15,7 @@
 ## 3. User flow
 1. **Sign in with Google:** users-ratings verifies Google's ID token, creates the user on first login, and issues our own JWT in an HttpOnly cookie (7 days; sign-out deletes it). Every service gets the cookie on the one origin and can check the JWT with the shared `JWT_SECRET`.
 2. **Onboarding (adaptive):** start with a few well-known movies. After each answer, the next movies to rate come from the recommender, chosen using what you've answered so far (likely seen, and informative about your taste), not at random: among the 1,000 most popular movies not yet answered, each pick is well known but unlike the movies already answered or picked. Options per movie: 1–5 ★, "haven't seen", "want to watch". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
-3. **For you:** ranked list with match %, IMDb/Metacritic scores; expand → *Why you'll like it*. A toggle picks the method behind the list and its match % (predicted rating by default, or similarity); the browser remembers it, and the movie page follows it.
+3. **For you:** ranked list with match %, IMDb/Metacritic scores; the top pick (and every movie page) says *Why you'll like it*. A toggle picks the method behind the list and its match % (predicted rating by default, or similarity); the browser remembers it, and the movie page follows it.
 4. **Movie page:** details + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
 5. **Ask bar:** "something like Arrival but lighter, under 2h" → agent → 3–5 picks with reasons.
 
@@ -46,7 +46,9 @@ sequenceDiagram
   Rec-->>W: ranked list + match %
   U->>W: expand a card
   W->>AI: GET /explanations/{user}/{movie}
-  AI-->>W: "Why you'll like it" (RAG)
+  AI->>Rec: rated movies most like it
+  AI->>C: movie text
+  AI-->>W: "Why you'll like it" (RAG, cached)
   Note over U,AI: 3. Ask the agent
   U->>W: "like Arrival, but lighter"
   W->>AI: POST /agent/ask
@@ -73,15 +75,15 @@ flowchart LR
   CAT -- seed command --> TMDB[(TMDB API)]
   LMB[Lambda omdb-enricher] --> CAT
   LMB --> OMDB[(OMDB API)]
-  AI --> BR[(Bedrock: Claude + Titan)]
-  REC -- embed job --> BR
+  AI -- Claude --> BR[(Bedrock)]
+  REC -- "embed job (Titan)" --> BR
 ```
 | Service | Responsibility | Owns |
 |---|---|---|
 | **users-ratings** | Google sign-in, our JWT, ratings, watchlist, "haven't seen" answers; asks the recommender to recompute after each rating | `users`, `ratings`, `watchlist`, `not_seen` |
-| **catalog** | Movie search/details from its own tables; a seed command fetches and refreshes TMDB data; hands out OMDB calls within the daily limit and stores the scores | `movies`, `omdb_usage`, `movie_chunks`; TMDB client |
+| **catalog** | Movie search/details from its own tables; a seed command fetches and refreshes TMDB data; hands out OMDB calls within the daily limit and stores the scores | `movies`, `omdb_usage`; TMDB client |
 | **recommender** | Movie embeddings (embed job), taste profile, match %, ranked recommendations and the rate feed. **One API for every method and model version** | `movie_vectors`, `taste_profiles`, `recommendations`; model artifact in S3 |
-| **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Bedrock client |
+| **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Claude client |
 
 Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`. Because Caddy forwards every path, calls between services and from jobs carry a shared secret (`INTERNAL_SECRET`, `ENRICHER_SECRET`), and a user's own data is only under `/me`, taken from the session cookie.
 
@@ -96,7 +98,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 - **v2 collaborative:** matrix factorization trained offline on **MovieLens 32M** (has TMDB IDs). A new user is folded in from their ratings → predicted stars → match %.
 
 **AI features:**
-- **Why you'll like it (RAG):** retrieve the user's top-rated movies nearest to the target (pgvector, through the recommender's API, which holds the movie vectors), plus the target's plot/review chunks, into Claude → 2-sentence reason. Cached per (user, movie, profile version).
+- **Why you'll like it (RAG):** retrieve the user's rated movies nearest to the target by embedding (up to 3 rated 4–5 ★, plus the nearest 1–2 ★ one if it is closer than those; `GET /recommendations/{user}/movies/{id}/neighbours`, called with the user's cookie), and the target's text from catalog (genres, director, cast, overview), into Claude Haiku 4.5 on Bedrock → 2 sentences naming the rated movies. Made when shown, cached per (user, movie, hash of model + prompt + grounding): a new rating makes a new one only if it changes what it is based on. At most 30 calls to Claude per user per clock hour, failed ones included (`429`); counted with one atomic upsert, so parallel requests cannot get past it, and no database connection is held while Claude writes. Bedrock gets one 4 s try, so the request ends within the page's 10 s wait; catalog's movies are fetched at the same time. Each request is one Langfuse trace `why-youll-like-it` (input the movie, output the text; metadata cached, based on, model, prompt version, with an error level when Bedrock fails): two retriever steps, then the Claude call as a generation traced by the Anthropic SDK (prompt, answer, model, tokens; Langfuse prices them).
 - **What should I watch? (LangGraph agent):** parse the request into constraints → tools `search_movies`, `get_taste_profile`, `get_recommendations(filters)`, `explain_match` → 3–5 picks. Later: the same tools exposed via **MCP**.
 
 ## 5. Requirements
@@ -107,13 +109,13 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | FR3 | Rate 1–5, change/remove a rating, add to watchlist |
 | FR3b | "Rate more" feed suggests movies to rate based on the user's ratings so far |
 | FR4 | After ≥ 10 ratings, show "For you" with match % per movie, and match % on any movie page |
-| FR5 | "Why you'll like it" explanation for a recommended movie |
+| FR5 | "Why you'll like it" explanation on the top pick and movie pages, grounded in the user's ratings |
 | FR6 | Natural-language ask → 3–5 picks with reasons |
 
 | # | Non-functional |
 |---|---|
 | NFR1 | Errors use RFC 7807 `application/problem+json` with a stable `type` code |
-| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock down → list still shown, no explanation; < 10 ratings → `409 need_more_ratings`; no embedding for any rated movie → `503 profile_not_ready` |
+| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock or ai down → list still shown, explanation left out; < 10 ratings → `409 need_more_ratings`; no embedding for any rated movie → `503 profile_not_ready` |
 | NFR3 | `GET /recommendations` p95 < 500 ms (precomputed); agent answer < 15 s |
 | NFR4 | OMDB ≤ 1,000 calls per UTC day: runs reserve calls in catalog before making them, 980 a day (20 are kept for a run that crosses midnight). TMDB data stored, refreshed by re-running the seed |
 | NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
@@ -129,10 +131,10 @@ erDiagram
   USER ||--o{ WATCHLIST : saves
   USER ||--o{ NOT_SEEN : "haven't seen"
   MOVIE ||--o{ RATING : receives
-  MOVIE ||--o{ MOVIE_CHUNK : "plot/review text"
   MOVIE ||--o| MOVIE_VECTOR : "embedding"
   USER ||--|| TASTE_PROFILE : has
   USER ||--o{ RECOMMENDATION : gets
+  USER ||--o{ EXPLANATION : reads
 ```
 | Entity | Key fields |
 |---|---|
@@ -143,8 +145,9 @@ erDiagram
 | rating | user_id, tmdb_id, stars (1–5), updated_at — PK (user_id, tmdb_id). Saving one clears the movie from `not_seen` and `watchlist` |
 | watchlist | user_id, tmdb_id, added_at — PK (user_id, tmdb_id) |
 | not_seen | user_id, tmdb_id, answered_at — PK (user_id, tmdb_id). "Haven't seen" answers, so the rate feed does not ask again; refused for a rated movie |
-| movie_chunk | id, tmdb_id, kind (plot/review), text, embedding vector |
 | taste_profile | user_id, ratings (all, as last sent), rating_count, ratings_as_of (when users-ratings read them; an older recompute is ignored), vector, version, updated_at |
+| explanation | user_id, tmdb_id, grounding_key, text, based_on[], model, created_at — PK (user_id, tmdb_id, grounding_key). Owned by ai |
+| explanation_usage | user_id, hour, made — PK (user_id, hour). Calls to Claude per clock hour, for the limit. Owned by ai |
 | recommendation | user_id, method, tmdb_id, match_pct, rank (1 = best in that method's list; the list is sorted by it), model_version, computed_at. One row per movie and method, rated ones included, so any movie page has a match |
 
 Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieLens 32M (ends October 2023). OMDB scores fill in over ≥ 6 days; runs missed while EC2 is off resume later.
@@ -177,6 +180,7 @@ flowchart TB
   ECR -- pull on boot and deploy --> EC2
   EC2 --> S3b & SSM & CW
   S3s -. "embed job, Bedrock API key" .-> BR
+  S4 -. "Claude, Bedrock API key" .-> BR
   L -- "HTTPS + ENRICHER_SECRET" --> CD
   L --> SSM
   S4 --> LF[Langfuse Cloud]
@@ -188,7 +192,7 @@ flowchart TB
 - **Backups:** `pg_dump` to S3 at boot, before each deploy, every 2 h and when the instance stops, kept 14 days. A database without movies is never backed up, so an empty one cannot replace a real backup. A restore always starts the services again; a failed one leaves the old data (one transaction). `restore.sh` restores the newest or a named one; `restore.sh --check` restores into a scratch database and compares row counts.
 - **Deploy** (on merge to `main`, `infra/aws/release.sh`): GitHub Actions signs in with an OIDC role trusted only for `main` of this repo (no AWS keys in GitHub), builds ARM images, pushes them to ECR, uploads the release files to S3 and updates the Lambda. If the instance is running, SSM Run Command restores the database if it is empty (like a boot), backs up and moves the services to the new images; if it is stopped, its next boot does. CI never starts the instance.
 - **OMDB job:** a Lambda (container image), every hour, one run at a time. It reads its secrets from SSM and calls catalog through Caddy. It stops reserving 7.5 minutes before its 15-minute limit (the slowest batch takes 400 s). While EC2 is stopped catalog is unreachable and the run ends without an error; catalog's daily count keeps every UTC day under the limit.
-- **Access:** EC2 uses an IAM instance role (no static keys), with a metadata hop limit of 1 so containers cannot use it. The course's `students` group may call Bedrock only for Claude and Nova, so Titan embeddings use a Bedrock API key from SSM (only the embed job gets it); the instance role has no Bedrock permission yet.
+- **Access:** EC2 uses an IAM instance role (no static keys), with a metadata hop limit of 1 so containers cannot use it. The course's `students` group may call Bedrock only for Claude and Nova, so Titan embeddings and Claude (ai) use a Bedrock API key from SSM, given only to the embed job and ai; the instance role has no Bedrock permission.
 - **Internal endpoints:** Caddy answers 404 for `/api/recommender/profiles/*` (users-ratings calls it directly), on top of its shared secret. The OMDB endpoints stay reachable for the Lambda and need `ENRICHER_SECRET`. The services trust `X-Forwarded-*` because only Caddy reaches them.
 - **Shared account:** every admin of the course account can read the SSM parameters and the backups (users' emails and ratings) and open sessions on the instance. A known limit of the course setup.
 - **Stopped instance:** the course account stops EC2 at 01:00, 08:00 and 16:00 (Israel time); the site is down until someone starts it, then it comes back on its own (NFR9). We do not work around the stop.
@@ -214,7 +218,7 @@ CI (GitHub Actions, every PR): ruff + tests for every service + UI build; shellc
 | Service split | 4 Python services | 2 services (monolith); TS + Python (two toolchains) |
 | Recommender | v1 content-based → v2 MovieLens MF, same API | CF on our own users only (cold start: too few users) |
 | AI | Agent + RAG explanations | Generic chat (side feature, not a user need) |
-| LLM | Claude + Titan on Bedrock | Anthropic API, OpenAI |
+| LLM | Claude (Haiku 4.5) + Titan on Bedrock | Anthropic API, OpenAI; Haiku 5.5 (not enabled for the account) |
 | Auth | Google sign-in + our JWT in an HttpOnly cookie | Own passwords; Cognito (both more work); JWT in `localStorage` (readable by injected scripts) |
 | Profile update | Direct HTTP call | SQS (not needed at this traffic) |
 | Movie embeddings | In the recommender's schema, made by its embed job | In catalog's `movies` (the recommender would fetch 5,000 vectors over HTTP at each recompute) |

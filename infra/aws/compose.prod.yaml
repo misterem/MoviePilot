@@ -27,6 +27,11 @@ services:
     logging: *logging
   ai:
     logging: *logging
+    # The Bedrock API key from SSM, not ~/.aws (the instance role has no Bedrock permission).
+    volumes: !reset []
+    environment:
+      AWS_PROFILE: ""
+      LANGFUSE_ENVIRONMENT: production
 
   # The embed job can run here too: it gets the Bedrock API key from SSM, not ~/.aws.
   embed:

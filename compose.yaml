@@ -147,6 +147,22 @@ services:
         SERVICE: ai
     environment:
       DATABASE_URL: postgresql+psycopg://ai:${AI_DB_PASSWORD:?}@postgres:5432/moviepilot
+      JWT_SECRET: ${JWT_SECRET:?set your own in .env, see .env.example}
+      # Claude on Bedrock for "Why you'll like it": a Bedrock API key, or a profile in ~/.aws.
+      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+      AWS_PROFILE: ${AWS_PROFILE:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      HOME: /home/app
+      # Empty keys turn tracing off.
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-https://cloud.langfuse.com}
+      LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-local}
+      # Names the service in its traces.
+      OTEL_SERVICE_NAME: ai
+    volumes:
+      # Your AWS profiles, read-only, for when no API key is set.
+      - ${HOME}/.aws:/home/app/.aws:ro
 
   web:
     image: ${IMAGE_PREFIX:-moviepilot}/web:${IMAGE_TAG:-latest}

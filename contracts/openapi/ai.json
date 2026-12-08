@@ -35,10 +35,120 @@
           }
         }
       }
+    },
+    "/explanations/{user_id}/{tmdb_id}": {
+      "get": {
+        "tags": [
+          "explanations"
+        ],
+        "summary": "Explain",
+        "description": "Why the signed-in user may like this movie.",
+        "operationId": "explain_explanations__user_id___tmdb_id__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Tmdb Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplanationOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Another user's"
+          },
+          "404": {
+            "description": "No such movie, or it has no embedding"
+          },
+          "409": {
+            "description": "Fewer than 10 ratings"
+          },
+          "429": {
+            "description": "Too many new explanations in the last hour"
+          },
+          "503": {
+            "description": "Bedrock, the recommender or catalog is unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ExplanationOut": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "based_on": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Based On"
+          },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "text",
+          "based_on",
+          "cached"
+        ],
+        "title": "ExplanationOut"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -120,6 +230,13 @@
         ],
         "title": "Problem",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "session"
       }
     }
   }

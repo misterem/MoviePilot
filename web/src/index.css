@@ -664,6 +664,52 @@ h2 {
   max-width: 62ch;
 }
 
+/* "Why you'll like it": plain text, not yellow; it explains, it is not a score. */
+.why-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.why-text {
+  max-width: 62ch;
+  margin: 0.25rem 0 0;
+}
+
+.why-loading {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 62ch;
+  margin-top: 0.5rem;
+}
+
+.why-loading span {
+  height: 0.875rem;
+  border-radius: var(--radius);
+  background: var(--raised);
+  animation: why-pulse 1.4s ease-in-out infinite;
+}
+
+.top-pick .why-loading span {
+  background: var(--line);
+}
+
+.why-loading span:last-child {
+  width: 70%;
+}
+
+@keyframes why-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .why-loading span {
+    animation: none;
+  }
+}
+
 .for-you-grid {
   margin-top: 2rem;
 }

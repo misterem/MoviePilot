@@ -14,7 +14,7 @@ from .auth import MAX_ID, OwnUserId, session_cookie
 from .models import Method, MovieVector, Recommendation, TasteProfile
 from .profiles import SessionDep
 from .taste import pick_to_rate
-from .vectors import require_embeddings
+from .vectors import catalog_vectors, require_embeddings
 
 router = APIRouter(prefix="/recommendations/{user_id}", tags=["recommendations"])
 
@@ -42,6 +42,22 @@ class RecommendationList(BaseModel):
     rating_count: int
     model_version: str | None
     computed_at: datetime | None
+
+
+class Neighbour(BaseModel):
+    tmdb_id: int
+    stars: int
+    # Cosine similarity of the centered embeddings, -1 to 1.
+    similarity: float
+
+
+class NeighbourList(BaseModel):
+    """Liked movies (4–5 stars) most like it first; then, if one is closer than the least alike
+    of those, the most alike disliked movie (1–2 stars). With nothing liked, the nearest rated
+    movies whatever their stars. The movie itself is left out."""
+
+    tmdb_id: int
+    items: list[Neighbour]
 
 
 class ToRate(BaseModel):
@@ -137,6 +153,51 @@ def movie_match(
         _require_list(session, user_id, method)
         raise ProblemError(404, "movie_not_found", "This movie has no match yet")
     return Match(tmdb_id=tmdb_id, match_pct=row.match_pct, method=method)
+
+
+@router.get(
+    "/movies/{tmdb_id}/neighbours",
+    responses={
+        404: {"description": "The movie has no embedding"},
+        409: {"description": "Fewer than 10 ratings"},
+        503: {"description": "No embeddings yet, or none for the rated movies"},
+    },
+)
+def neighbours(
+    user_id: OwnUserId,
+    tmdb_id: Annotated[int, Path(ge=1, le=MAX_ID)],
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=10, description="How many liked movies")] = 3,
+) -> NeighbourList:
+    """The user's rated movies most like this one: what "Why you'll like it" is based on."""
+    profile = _profile_with_a_list(session, user_id)
+    ids, matrix = catalog_vectors(session)
+    row = {int(movie): i for i, movie in enumerate(ids)}
+    if tmdb_id not in row:
+        raise ProblemError(404, "movie_not_found", "This movie has no embedding")
+    rated = [
+        (int(movie), stars)
+        for movie, stars in profile.ratings.items()
+        if int(movie) in row and int(movie) != tmdb_id
+    ]
+    if not rated:
+        return NeighbourList(tmdb_id=tmdb_id, items=[])
+    # Centered vectors have length 1, so the dot product is the cosine similarity.
+    similarity = matrix[[row[movie] for movie, _ in rated]] @ matrix[row[tmdb_id]]
+    by_likeness = sorted(
+        (
+            Neighbour(tmdb_id=movie, stars=stars, similarity=round(float(sim), 4))
+            for (movie, stars), sim in zip(rated, similarity, strict=True)
+        ),
+        key=lambda n: (-n.similarity, n.tmdb_id),
+    )
+    liked = [n for n in by_likeness if n.stars >= 4][:limit]
+    if not liked:
+        return NeighbourList(tmdb_id=tmdb_id, items=by_likeness[:limit])
+    disliked = [n for n in by_likeness if n.stars <= 2][:1]
+    if disliked and disliked[0].similarity > liked[-1].similarity:
+        liked.append(disliked[0])
+    return NeighbourList(tmdb_id=tmdb_id, items=liked)
 
 
 @router.get("/to-rate")
