@@ -31,7 +31,10 @@ def s3_url():
 def database():
     container = (
         PostgresContainer(
-            "pgvector/pgvector:pg18", username="postgres", dbname="moviepilot", password="test"
+            "pgvector/pgvector:1.0.0-pg18-trixie",
+            username="postgres",
+            dbname="moviepilot",
+            password="test",
         )
         .with_volume_mapping(
             str(ROOT / "infra/postgres/init.sh"), "/docker-entrypoint-initdb.d/init.sh", "ro"

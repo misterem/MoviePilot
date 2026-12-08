@@ -17,7 +17,9 @@ x-service: &service
 
 services:
   postgres:
-    image: pgvector/pgvector:pg18
+    # Pinned to a pgvector version and a Debian release: a floating tag can bring a new glibc,
+    # whose text sort order no longer matches the data (see infra/postgres/refresh-collation.sql).
+    image: pgvector/pgvector:1.0.0-pg18-trixie
     restart: unless-stopped
     environment:
       POSTGRES_DB: moviepilot

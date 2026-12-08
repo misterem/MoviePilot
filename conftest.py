@@ -14,7 +14,9 @@ PASSWORD = "test"
 @pytest.fixture(scope="session")
 def postgres():
     container = (
-        PostgresContainer("pgvector/pgvector:pg18", dbname="moviepilot", password=PASSWORD)
+        PostgresContainer(
+            "pgvector/pgvector:1.0.0-pg18-trixie", dbname="moviepilot", password=PASSWORD
+        )
         .with_volume_mapping(
             str(ROOT / "infra/postgres/init.sh"), "/docker-entrypoint-initdb.d/init.sh", "ro"
         )
