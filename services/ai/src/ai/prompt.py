@@ -5,7 +5,7 @@ import json
 from collections.abc import Iterable
 
 # Raise when the wording below changes, so cached explanations are made again.
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
 CAST_SHOWN = 5
 
 SYSTEM = """You write the "Why you'll like it" note on a movie recommendation site.
@@ -17,8 +17,7 @@ Write exactly two sentences, addressed to the user as "you", on why they may lik
 - Start from one or two of the rated movies with their stars as a number,
   e.g. "You gave Arrival 5 stars".
 - Say what this movie shares with them, using only the facts given for each movie:
-  genres, director, cast, and this movie's overview. Do not describe the rated movies
-  beyond their facts.
+  genres, director, cast and overview. Do not describe any movie beyond its facts.
 - If a movie rated 1 or 2 stars is listed, you may say how this one differs from it.
 - Do not invent plot points, awards, people or facts that are not given. No spoilers
   beyond the overview.
@@ -51,6 +50,8 @@ def _rated_line(movie: dict, stars: int) -> str:
         line += f" Genres: {', '.join(movie['genres'])}."
     if movie.get("director"):
         line += f" Directed by {movie['director']}."
+    if movie.get("overview"):
+        line += f" Overview: {movie['overview']}"
     return line
 
 

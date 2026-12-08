@@ -9,7 +9,13 @@ MOVIE = {
     "cast": ["A", "B", "C", "D", "E", "F"],
     "overview": "A programmer tests a robot.",
 }
-ARRIVAL = {"title": "Arrival", "year": 2016, "genres": ["Science Fiction"], "director": "Denis V"}
+ARRIVAL = {
+    "title": "Arrival",
+    "year": 2016,
+    "genres": ["Science Fiction"],
+    "director": "Denis V",
+    "overview": "A linguist meets silent ships.",
+}
 RATED = [(ARRIVAL, 5), ({"title": "Saw", "year": 2004}, 1)]
 
 
@@ -19,9 +25,12 @@ def test_the_message_gives_the_first_five_cast_members_only():
     assert "F" not in text.split("Starring:")[1].split("\n")[0]
 
 
-def test_rated_movies_come_with_their_stars_genres_and_director():
+def test_rated_movies_come_with_their_stars_genres_director_and_overview():
     text = user_message(MOVIE, RATED)
-    assert "- Arrival (2016): 5 stars. Genres: Science Fiction. Directed by Denis V." in text
+    assert (
+        "- Arrival (2016): 5 stars. Genres: Science Fiction. Directed by Denis V."
+        " Overview: A linguist meets silent ships."
+    ) in text
     assert "- Saw (2004): 1 star.\n" in text
 
 
