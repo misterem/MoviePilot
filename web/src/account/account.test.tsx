@@ -313,9 +313,13 @@ function rated(count: number) {
 }
 
 function list(...items: [number, number][]) {
+  return listOf("collaborative", ...items);
+}
+
+function listOf(method: string, ...items: [number, number][]) {
   return {
-    items: items.map(([tmdb_id, match_pct]) => ({ tmdb_id, match_pct, method: "predicted" })),
-    method: "predicted",
+    items: items.map(([tmdb_id, match_pct]) => ({ tmdb_id, match_pct, method })),
+    method,
     rating_count: 10,
     model_version: "v1-content",
     computed_at: "2026-12-06T10:00:00Z",
@@ -356,22 +360,31 @@ test("for you shows the best match large, then the rest with their match", async
   expect(screen.getByRole("link", { name: /Her/ })).toBeTruthy();
 });
 
-test("for you switches between the predicted and the similarity list, and remembers", async () => {
+test("for you switches between the three lists, and remembers", async () => {
   rated(10);
-  answers[REC_LIST] = (url: URL) =>
-    url.searchParams.get("method") === "similarity" ? list([2, 99], [1, 98]) : list([3, 87]);
+  answers[REC_LIST] = (url: URL) => {
+    const method = url.searchParams.get("method");
+    if (method === "similarity") return listOf("similarity", [2, 99], [1, 98]);
+    if (method === "predicted") return listOf("predicted", [1, 80]);
+    return list([3, 87]);
+  };
   renderAt("/");
   const methods = await screen.findByRole("group", { name: "Match by" });
-  const predicted = within(methods).getByRole("button", { name: "Predicted rating" });
-  expect(predicted.getAttribute("aria-pressed")).toBe("true");
+  const buttons = within(methods).getAllByRole("button");
+  const labels = buttons.map((b) => b.textContent);
+  expect(labels).toEqual(["People like you", "Predicted rating", "Similarity"]);
+  expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
   expect(await screen.findByRole("article", { name: "Moon" })).toBeTruthy();
 
+  fireEvent.click(within(methods).getByRole("button", { name: "Predicted rating" }));
+  expect(await screen.findByRole("article", { name: "Arrival" })).toBeTruthy();
   fireEvent.click(within(methods).getByRole("button", { name: "Similarity" }));
   const top = await screen.findByRole("article", { name: "Her" });
   expect(within(top).getByRole("img", { name: "99% match" })).toBeTruthy();
   expect(screen.queryByRole("article", { name: "Moon" })).toBeNull();
+  // "People like you" leaves the method to the recommender's default.
   const asked = sent("GET", REC).map((r) => new URLSearchParams(r.search).get("method"));
-  expect(asked).toEqual(["predicted", "similarity"]);
+  expect(asked).toEqual([null, "predicted", "similarity"]);
 
   // Remembered on the next visit, and the movie page follows it.
   cleanup();
@@ -382,6 +395,26 @@ test("for you switches between the predicted and the similarity list, and rememb
   renderAt("/movies/1");
   expect(await screen.findByRole("img", { name: "98% match" })).toBeTruthy();
   expect(sent("GET", `${REC}/movies/1`).at(-1)?.search).toBe("?method=similarity");
+});
+
+test("without the v2 model, people like you is hidden and predicted is shown", async () => {
+  rated(10);
+  // Without the model, the recommender's default is the predicted list.
+  answers[REC_LIST] = listOf("predicted", [3, 87]);
+  renderAt("/");
+  expect(await screen.findByRole("article", { name: "Moon" })).toBeTruthy();
+  const methods = screen.getByRole("group", { name: "Match by" });
+  await vi.waitFor(() =>
+    expect(within(methods).queryByRole("button", { name: "People like you" })).toBeNull(),
+  );
+  const predicted = within(methods).getByRole("button", { name: "Predicted rating" });
+  expect(predicted.getAttribute("aria-pressed")).toBe("true");
+  // The movie page also leaves the method to the recommender.
+  cleanup();
+  answers[`GET ${REC}/movies/1`] = { tmdb_id: 1, match_pct: 80, method: "predicted" };
+  renderAt("/movies/1");
+  expect(await screen.findByRole("img", { name: "80% match" })).toBeTruthy();
+  expect(sent("GET", `${REC}/movies/1`).at(-1)?.search).toBe("");
 });
 
 test("for you leaves out a movie rated since the list was made", async () => {

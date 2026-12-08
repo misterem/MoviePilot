@@ -1,7 +1,7 @@
 // Mirrors contracts/openapi/recommender.json.
 
 /** How match % and the "For you" list are worked out; each has its own list. */
-export type Method = "predicted" | "similarity";
+export type Method = "collaborative" | "predicted" | "similarity";
 
 export interface Match {
   tmdb_id: number;
