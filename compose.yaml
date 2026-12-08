@@ -108,6 +108,9 @@ services:
       DATABASE_URL: postgresql+psycopg://recommender:${RECOMMENDER_DB_PASSWORD:?}@postgres:5432/moviepilot
       JWT_SECRET: ${JWT_SECRET:?set your own in .env, see .env.example}
       INTERNAL_SECRET: ${INTERNAL_SECRET:?set your own in .env, see .env.example}
+    volumes:
+      # The v2 model file, made by the train job. Without it the recommender works as v1.
+      - ./data/models:/models:ro
 
   # Embeds every catalog movie through Bedrock. The only part that needs AWS credentials.
   embed:
@@ -136,6 +139,28 @@ services:
     volumes:
       # Your AWS profiles, read-only, for when no API key is set.
       - ${HOME}/.aws:/home/app/.aws:ro
+      # It rebuilds every list at the end, the collaborative one too.
+      - ./data/models:/models:ro
+
+  # Trains recommender v2 on MovieLens and compares it with v1; saves data/models/collaborative.npz
+  # only if v2 wins. Needs the embed job's vectors. About 15 minutes.
+  train:
+    image: ${IMAGE_PREFIX:-moviepilot}/recommender:${IMAGE_TAG:-latest}
+    profiles: [jobs]
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: recommender
+    command: python -m recommender.train /data/ml-32m.zip --out /models/collaborative.npz
+    depends_on:
+      recommender:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://recommender:${RECOMMENDER_DB_PASSWORD:?}@postgres:5432/moviepilot
+    volumes:
+      - ./data:/data:ro
+      - ./data/models:/models
 
   ai:
     image: ${IMAGE_PREFIX:-moviepilot}/ai:${IMAGE_TAG:-latest}

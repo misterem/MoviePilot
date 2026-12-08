@@ -13,6 +13,7 @@ else
 fi
 
 mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/caddy"
+bash "$APP_DIR/infra/aws/ec2/sync-model.sh" >/dev/null
 compose up -d --wait postgres
 # Asks the database, not the folder: Docker may have restarted the containers before this ran.
 restore_if_empty

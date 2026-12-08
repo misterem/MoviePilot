@@ -7,6 +7,7 @@ source "$(dirname "$0")/lib.sh"
 bash "$APP_DIR/infra/aws/ec2/render-env.sh"
 
 mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/caddy"
+model=$(bash "$APP_DIR/infra/aws/ec2/sync-model.sh")
 compose up -d --wait postgres
 # Usually a no-op. On a new stack whose first boot gave up before the first release existed, this
 # is where the database is restored.
@@ -17,5 +18,7 @@ registry=${IMAGE_PREFIX%%/*}
 aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
 compose pull --quiet
 compose up -d --wait --wait-timeout 300 --remove-orphans
+# The recommender loads a new model file at its start, and rebuilds the lists then.
+[[ "$model" != changed ]] || compose restart recommender
 docker image prune -f >/dev/null
 log "Deployed $(cat "$APP_DIR/VERSION" 2>/dev/null || echo 'unknown version')"
