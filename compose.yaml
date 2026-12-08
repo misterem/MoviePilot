@@ -143,7 +143,7 @@ services:
       - ./data/models:/models:ro
 
   # Trains recommender v2 on MovieLens and compares it with v1; saves data/models/collaborative.npz
-  # only if v2 wins. Needs the embed job's vectors. About 15 minutes.
+  # only if v2 wins. Needs the embed job's vectors. About 40 minutes.
   train:
     image: ${IMAGE_PREFIX:-moviepilot}/recommender:${IMAGE_TAG:-latest}
     profiles: [jobs]

@@ -13,11 +13,14 @@ else
 fi
 
 mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/caddy"
-bash "$APP_DIR/infra/aws/ec2/sync-model.sh" >/dev/null
+model=$(bash "$APP_DIR/infra/aws/ec2/sync-model.sh")
 compose up -d --wait postgres
 # Asks the database, not the folder: Docker may have restarted the containers before this ran.
 restore_if_empty
 
 compose up -d --wait --wait-timeout 300 --remove-orphans
+# Docker may have started the recommender before the new model was copied; it loads the model,
+# and rebuilds the lists, only when it starts.
+[[ "$model" != changed ]] || compose restart recommender
 log "Site is up"
 bash "$APP_DIR/infra/aws/ec2/backup.sh" boot >/dev/null || log "Boot backup failed"

@@ -491,6 +491,21 @@ test("the movie page switches the method too, and for you follows it", async () 
   expect(sent("GET", REC).at(-1)?.search).toContain("method=similarity");
 });
 
+test("the movie page shows no match when another method's fails", async () => {
+  rated(10);
+  answers[`GET ${REC}/movies/1`] = (url: URL) =>
+    url.searchParams.get("method") === "similarity"
+      ? 503
+      : { tmdb_id: 1, match_pct: 87, method: "collaborative" };
+  renderAt("/movies/1");
+  expect(await screen.findByRole("img", { name: "87% match" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Similarity" }));
+  await vi.waitFor(() => expect(screen.queryByRole("img", { name: /match/ })).toBeNull());
+  // The buttons stay, to switch back.
+  fireEvent.click(screen.getByRole("button", { name: "People like you" }));
+  expect(await screen.findByRole("img", { name: "87% match" })).toBeTruthy();
+});
+
 test("the movie page hides people like you without the v2 model", async () => {
   rated(10);
   answers[`GET ${REC}/movies/1`] = { tmdb_id: 1, match_pct: 80, method: "predicted" };

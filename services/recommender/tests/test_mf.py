@@ -196,3 +196,19 @@ def test_without_a_usable_rating_there_is_no_liked_feed():
     model = axes_model([0, 1])
     assert pick_liked(model, {}, np.array([1, 2]), 2, 1) is None
     assert pick_liked(model, {999: 5}, np.array([1, 2]), 2, 1) is None
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"rating_counts": np.full(29, 1000, dtype=np.int64)},  # one short
+        {"tmdb_ids": np.arange(30, 0, -1, dtype=np.int64)},  # not sorted
+        {"factors": np.zeros(30, dtype=np.float32)},  # one number per movie, not a row
+        {"biases": np.full(30, np.nan, dtype=np.float32)},
+        {"average": float("inf")},
+    ],
+)
+def test_a_model_file_that_does_not_fit_together_counts_as_missing(tmp_path, broken):
+    path = tmp_path / "model.npz"
+    save_model(path, small_model()._replace(**broken), {})
+    assert load_model(path) is None

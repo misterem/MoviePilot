@@ -40,24 +40,27 @@ function LoadedMatch({ userId, tmdbId }: { userId: number; tmdbId: number }) {
   // Kept across methods: whether the v2 model is missing, learnt from the first answer.
   const [served, setServed] = useState<Method>();
   const query = methodQuery(method);
-  const { data } = useApi<Match>(
+  const { data, error } = useApi<Match>(
     `${RECOMMENDER}/${userId}/movies/${tmdbId}${query ? `?${query}` : ""}`,
   );
   const servedMethod = method === "collaborative" ? data?.method : undefined;
   if (servedMethod && servedMethod !== served) setServed(servedMethod);
-  // The last answer stays up while another method's loads, so the buttons do not jump.
+  // The last answer stays up while another method's loads, so the buttons do not jump. If that
+  // fails, no number is shown (never the other method's), but the buttons stay to switch back.
   const [last, setLast] = useState<Match>();
   if (data && data !== last) setLast(data);
-  const shown = data ?? last;
-  if (!shown) return null;
+  if (!last) return null; // Nothing loaded yet, or the recommender cannot say.
+  const shown = error ? undefined : (data ?? last);
   return (
     <div className="movie-match">
-      <div className="match-row">
-        <MatchTicket pct={shown.match_pct} size="large" />
-        <span className="match-label" aria-hidden="true">
-          your match
-        </span>
-      </div>
+      {shown && (
+        <div className="match-row">
+          <MatchTicket pct={shown.match_pct} size="large" />
+          <span className="match-label" aria-hidden="true">
+            your match
+          </span>
+        </div>
+      )}
       <MethodToggle
         shown={shownMethod(method, servedMethod ?? served)}
         modelMissing={served === "predicted"}

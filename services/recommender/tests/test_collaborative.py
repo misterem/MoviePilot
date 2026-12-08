@@ -156,6 +156,8 @@ def test_old_collaborative_lists_are_not_served_without_the_model(
     recompute(DANA, loves_scifi_hates_horror())
     os.remove(os.environ["MODEL_PATH"])
     dana = as_user(DANA)
+    # Until a restart, the loaded model and its lists stay.
+    assert dana.get(f"/recommendations/{DANA}").json()["method"] == "collaborative"
+    _start_up(engine)  # The restart: no model, and the old list is dropped.
     assert_problem(dana.get(f"/recommendations/{DANA}?method=collaborative"), 503, "model_missing")
-    _start_up(engine)  # The old list is dropped.
     assert methods_stored(engine, DANA) == {"predicted", "similarity"}

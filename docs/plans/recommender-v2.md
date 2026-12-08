@@ -65,5 +65,10 @@ Training took about 30 minutes and the whole run about 42, with a peak of about 
 | v2: popular + most unsure | 130 / 156 | 719 | 0.925 | 0.200 |
 | **v2: popular + highest predicted stars** | **45 / 106** | **808** | 0.957 | 0.034 |
 
-Chosen: highest predicted stars, the user's choice. It fails the precision@10 part of the rule set before the run, mostly because it asks about the movies that count as hits, which then leave the list. The unsure feed was removed. The validation run (2,000 users, v1 and popularity only) was stopped early to save time; the weight (1) was not tuned.
+Chosen: highest predicted stars, the user's choice. It fails the precision@10 part of the rule set before the run, mostly because it asks about the movies that count as hits, which then leave the list. The unsure feed was removed. The validation run (2,000 users, v1 and popularity only) was stopped early to save time; the weight (1) was not tuned. The feed was chosen on the test users themselves, so these numbers are not a held-out estimate.
+
+## Review fixes
+- The model file is read only when the recommender starts (it used to be re-read when the file changed), and `boot.sh` restarts the recommender when the copy from S3 changed it, as deploy does: otherwise the default could move to a new model before its lists were built.
+- The movie page shows no number when another method's request fails, instead of the previous method's.
+- A model file whose arrays do not fit together (lengths, sorted ids, finite numbers) counts as missing.
 

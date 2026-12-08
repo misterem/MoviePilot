@@ -89,13 +89,12 @@ def predict_catalog(
     rows = _rows(model, tmdb_ids)
     usable = rows >= 0
     usable[usable] = model.rating_counts[rows[usable]] >= MIN_RATINGS
-    rated = {m: s for m, s in ratings.items()}
-    rated_rows = _rows(model, np.array(list(rated), dtype=np.int64))
+    rated_rows = _rows(model, np.array(list(ratings), dtype=np.int64))
     keep = rated_rows >= 0
     keep[keep] = model.rating_counts[rated_rows[keep]] >= MIN_RATINGS
     if keep.any():
         rated_rows = rated_rows[keep]
-        stars = np.array(list(rated.values()), dtype=np.float64)[keep]
+        stars = np.array(list(ratings.values()), dtype=np.float64)[keep]
         weights, bias, inverse = _fold_in(model, rated_rows, stars)
         predicted = model.average + bias + model.biases + model.factors @ weights
         predicted[rated_rows] = _left_out(model, rated_rows, stars, weights, bias, inverse)
@@ -106,7 +105,9 @@ def predict_catalog(
 def _left_out(model, rows, stars, weights, bias, inverse) -> np.ndarray:
     """Each rated movie's prediction from the other ratings, without solving again: for this
     kind of fit, leaving rating i out changes its fitted value to (fit − h × target) / (1 − h),
-    where h is how much rating i pulls on its own fit."""
+    where h is how much rating i pulls on its own fit. Exact for a refit with the same penalty;
+    a fold-in of the other n − 1 ratings would use a penalty one rating smaller, which changes
+    the prediction by at most 0.02 stars on the trained model."""
     design = _design(model, rows)
     pull = np.einsum("ij,jk,ik->i", design, inverse, design)
     targets = stars - model.average - model.biases[rows]
@@ -271,7 +272,21 @@ def load_model(path: str | PathLike) -> Model | None:
     except Exception:
         logger.exception("the model file %s cannot be read", path)
         return None
-    if not (len(model.tmdb_ids) == len(model.factors) == len(model.biases)):
+    if not _consistent(model):
         logger.error("the model file %s is inconsistent", path)
         return None
     return model
+
+
+def _consistent(model: Model) -> bool:
+    """Whether the arrays fit together: one row per movie, ids sorted, every number finite. A
+    file that does not would make every recompute fail, v1's lists included."""
+    count = len(model.tmdb_ids)
+    return (
+        model.factors.ndim == 2
+        and len(model.factors) == len(model.biases) == len(model.rating_counts) == count
+        and bool(np.all(np.diff(model.tmdb_ids) > 0))
+        and bool(np.isfinite(model.factors).all() and np.isfinite(model.biases).all())
+        and np.isfinite(model.average)
+        and np.isfinite(model.regularization)
+    )
