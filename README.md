@@ -57,6 +57,17 @@ The top pick on For you and every movie page say why you may like the movie: two
 
 Without Bedrock the site works as before; the explanation is left out.
 
+## Train recommender v2
+"People like you" on For you is a matrix factorization model trained on MovieLens 32M (`data/ml-32m.zip`, see above). After the embed job:
+
+```bash
+docker compose run --rm train   # about 15 minutes; needs about 4 GB of memory for Docker
+```
+
+It trains on 80 % of the MovieLens users, compares v2 with v1 on 10 % it never saw, prints the results, and saves `data/models/collaborative.npz` only if v2 beats v1. Restart the recommender to load it (`docker compose restart recommender`); it then rebuilds every user's lists. Without the file, the site works as before and the button is hidden. To try other settings without saving: `docker compose run --rm train python -m recommender.train /data/ml-32m.zip --split validation --factors 32`.
+
+On the deployed site: `infra/aws/put-model.sh` uploads the file to S3, and the next deploy or boot copies it to the instance (`--remove` takes it away again).
+
 ## Deploy to AWS
 The site runs on one EC2 instance (see [spec section 7](docs/spec.md#7-cloud-architecture)). Everything is in the CloudFormation stack `moviepilot` (`infra/aws/moviepilot.yaml`, region `us-east-1`). A merge to `main` deploys by itself (`.github/workflows/deploy.yml`).
 
