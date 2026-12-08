@@ -6,7 +6,8 @@ import anthropic
 import httpx2
 import pytest
 
-from ai.llm import BedrockExplainer, ExplanationUnavailable
+from ai.clients import TIMEOUT
+from ai.llm import MAX_RETRIES, TIMEOUT_SECONDS, BedrockExplainer, ExplanationUnavailable
 from ai.tracing import LangfuseTracer, NoTracer, make_tracer
 
 
@@ -92,3 +93,17 @@ def test_the_sdk_traces_the_prompt_and_answer_and_sends_no_trace_headers_to_aws(
     client = BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")._get_client()
     assert client._open_telemetry["traces"]["content_mode"] == "content"
     assert client._open_telemetry["propagation"] is False
+
+
+# How long the page waits for an answer (`web/src/api.ts`).
+PAGE_WAIT_SECONDS = 10
+
+
+def test_a_request_ends_before_the_page_stops_waiting(monkeypatch):
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-token")
+    client = BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")._get_client()
+    assert (client.timeout, client.max_retries) == (TIMEOUT_SECONDS, MAX_RETRIES)
+    # The recommender, then catalog (its calls run at the same time), then Bedrock.
+    services = 2 * (TIMEOUT.connect + TIMEOUT.read)
+    bedrock = TIMEOUT_SECONDS * (1 + MAX_RETRIES)
+    assert services + bedrock < PAGE_WAIT_SECONDS

@@ -1,3 +1,5 @@
+import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,7 +14,7 @@ from sqlalchemy.orm import Session
 from ai.clients import CatalogClient, RecommenderClient
 from ai.llm import ExplanationUnavailable, Generation
 from ai.main import create_app
-from ai.models import Explanation
+from ai.models import Explanation, ExplanationUsage
 
 JWT_SECRET = "test-jwt-secret-that-is-at-least-32-bytes"
 DANA, LEE = 1, 2
@@ -68,14 +70,17 @@ class FakeRecommender:
 
 
 class FakeCatalog:
-    """Answers GET /movies/{id} from MOVIES; `down` fails to connect."""
+    """Answers GET /movies/{id} from MOVIES; `down` fails to connect; `delay` slows each
+    answer by that many seconds."""
 
     def __init__(self):
         self.down = False
+        self.delay = 0.0
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         if self.down:
             raise httpx2.ConnectError("fake outage")
+        time.sleep(self.delay)
         path = request.url.path
         tmdb_id = int(path.rsplit("/", 1)[1])
         if tmdb_id not in MOVIES:
@@ -110,15 +115,20 @@ def detail(tmdb_id: int) -> dict:
 
 
 class FakeExplainer:
-    """Stands in for Claude on Bedrock. Records each prompt; `down` fails like an outage."""
+    """Stands in for Claude on Bedrock. Records each prompt; `down` fails like an outage;
+    `delay` makes each call take that many seconds; `during` runs inside each call."""
 
     model = "fake-claude"
 
     def __init__(self):
         self.prompts: list[tuple[str, str]] = []
         self.down = False
+        self.delay = 0.0
+        self.during: Callable[[], None] = lambda: None
 
     def explain(self, system: str, user: str) -> Generation:
+        self.during()
+        time.sleep(self.delay)
         if self.down:
             raise ExplanationUnavailable("ThrottlingException")
         self.prompts.append((system, user))
@@ -189,6 +199,7 @@ def app(service_database, monkeypatch, recommender, catalog, explainer, tracer):
     app.state.tracer = tracer
     with Session(app.state.engine) as session:
         session.execute(delete(Explanation))
+        session.execute(delete(ExplanationUsage))
         session.commit()
     yield app
     app.state.engine.dispose()

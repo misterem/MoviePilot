@@ -5,20 +5,19 @@ embeddings); catalog gives this movie's text and theirs. Generation: Claude on B
 Cached per user, movie and grounding, so a page view costs a Bedrock call only when what the
 explanation is based on has changed."""
 
-from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.security import APIKeyCookie
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from moviepilot_common import ProblemError, sessions
 
 from .llm import ExplanationUnavailable
-from .models import Explanation
+from .models import Explanation, ExplanationUsage
 from .prompt import PROMPT_VERSION, SYSTEM, grounding_key, prompt_facts, user_message
 
 MAX_ID = 2**31 - 1
@@ -85,8 +84,11 @@ def explain(
             as_type="retriever",
             input={"tmdb_id": tmdb_id, "rated": [n["tmdb_id"] for n in neighbours]},
         ) as span:
-            movie = state.catalog.movie(tmdb_id)
-            details = state.catalog.movies([n["tmdb_id"] for n in neighbours])
+            # All at the same time: the page is waiting.
+            details = state.catalog.movies([tmdb_id, *(n["tmdb_id"] for n in neighbours)])
+            if tmdb_id not in details:
+                raise ProblemError(404, "movie_not_found", "No movie with this id")
+            movie = details.pop(tmdb_id)
             span.update(
                 output={
                     "movie": prompt_facts(movie),
@@ -115,7 +117,8 @@ def explain(
                 tmdb_id=tmdb_id, text=stored.text, based_on=stored.based_on, cached=True
             )
 
-        _check_limit(session, user_id, state.settings.explanations_per_hour)
+        # Commits, so no database connection is held while Claude writes.
+        _count_a_call(session, user_id, state.settings.explanations_per_hour)
         try:
             result = explainer.explain(SYSTEM, message)
         except ExplanationUnavailable as error:
@@ -142,15 +145,20 @@ def explain(
         return ExplanationOut(tmdb_id=tmdb_id, text=result.text, based_on=based_on, cached=False)
 
 
-def _check_limit(session: Session, user_id: int, per_hour: int) -> None:
-    """Caps what one user can spend on Bedrock. Cached explanations do not count."""
-    since = datetime.now(UTC) - timedelta(hours=1)
+def _count_a_call(session: Session, user_id: int, per_hour: int) -> None:
+    """Caps what one user can spend on Bedrock: counts this call, failed or not, in the user's
+    row for this hour. Adding one and reading the total is one statement, so requests at the
+    same time each get their own number. Cached explanations do not count."""
     made = session.scalar(
-        select(func.count())
-        .select_from(Explanation)
-        .where(Explanation.user_id == user_id, Explanation.created_at > since)
+        insert(ExplanationUsage)
+        .values(user_id=user_id, hour=func.date_trunc("hour", func.now()), made=1)
+        .on_conflict_do_update(
+            index_elements=["user_id", "hour"], set_={"made": ExplanationUsage.made + 1}
+        )
+        .returning(ExplanationUsage.made)
     )
-    if made >= per_hour:
+    session.commit()
+    if made > per_hour:
         raise ProblemError(
             429,
             "too_many_explanations",

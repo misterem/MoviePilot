@@ -15,8 +15,10 @@ from anthropic import AnthropicBedrockMantle
 logger = logging.getLogger(__name__)
 
 MAX_TOKENS = 300
-# The page waits for this, so give up after one retry.
-TIMEOUT_SECONDS = 10
+# The page waits at most 10 s for the whole request, so one try of 4 s. An answer takes about
+# 2 s; one that did not come is made again on the next visit.
+TIMEOUT_SECONDS = 4
+MAX_RETRIES = 0
 # The prompt and the answer go into the trace too, so it shows exactly what Claude saw. No trace
 # headers are sent to AWS.
 OPEN_TELEMETRY = {"traces": {"content_mode": "content"}, "propagation": False}
@@ -82,7 +84,7 @@ class BedrockExplainer:
             self._client = AnthropicBedrockMantle(
                 aws_region=self._region,
                 timeout=TIMEOUT_SECONDS,
-                max_retries=1,
+                max_retries=MAX_RETRIES,
                 open_telemetry=OPEN_TELEMETRY,
             )
         return self._client

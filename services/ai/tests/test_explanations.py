@@ -1,13 +1,15 @@
 """GET /explanations/{user}/{tmdb_id}: "Why you'll like it"."""
 
-from datetime import UTC, datetime, timedelta
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from ai.models import Explanation
+from ai.models import ExplanationUsage
 from ai.prompt import PROMPT_FIELDS, PROMPT_VERSION
 
 # The same as in conftest.py, which tests cannot import.
@@ -110,15 +112,50 @@ def test_new_explanations_are_limited_per_hour_but_cached_ones_are_not(as_user, 
     assert_problem(dana.get(PATH), 429, "too_many_explanations")
     recommender.neighbours[0]["stars"] = 5
     assert dana.get(PATH).json()["cached"] is True
+    assert as_user(LEE).get(f"/explanations/{LEE}/{EX_MACHINA}").status_code == 200
 
-    # An hour later, new ones may be made again.
+    # The next hour, new ones may be made again.
     with Session(app.state.engine) as session:
         session.execute(
-            update(Explanation).values(created_at=datetime.now(UTC) - timedelta(hours=2))
+            update(ExplanationUsage).values(hour=ExplanationUsage.hour - timedelta(hours=1))
         )
         session.commit()
     recommender.neighbours[0]["stars"] = 2
     assert dana.get(PATH).status_code == 200
+
+
+def test_failed_calls_count_towards_the_limit(as_user, explainer):
+    dana = as_user(DANA)
+    explainer.down = True
+    for _ in range(3):
+        assert_problem(dana.get(PATH), 503, "explanation_unavailable")
+    explainer.down = False
+    assert_problem(dana.get(PATH), 429, "too_many_explanations")
+
+
+def test_requests_at_the_same_time_cannot_get_past_the_limit(as_user, explainer):
+    explainer.delay = 0.5
+    paths = [f"/explanations/{DANA}/{movie}" for movie in (EX_MACHINA, ARRIVAL, HER, MOON, SAW)]
+    start = time.monotonic()
+    with ThreadPoolExecutor(len(paths)) as pool:
+        statuses = sorted(pool.map(lambda path: as_user(DANA).get(path).status_code, paths))
+    assert time.monotonic() - start < 1.2  # They did wait for Claude at the same time.
+    assert statuses == [200, 200, 200, 429, 429]
+    assert len(explainer.prompts) == 3
+
+
+def test_no_database_connection_is_held_while_claude_writes(as_user, app, explainer):
+    held = []
+    explainer.during = lambda: held.append(app.state.engine.pool.checkedout())
+    assert as_user(DANA).get(PATH).status_code == 200
+    assert held == [0]
+
+
+def test_the_movies_are_fetched_from_catalog_at_the_same_time(as_user, catalog):
+    catalog.delay = 0.3  # The movie and its three rated neighbours: 1.2 s one by one.
+    start = time.monotonic()
+    assert as_user(DANA).get(PATH).status_code == 200
+    assert time.monotonic() - start < 0.9
 
 
 @pytest.mark.parametrize(

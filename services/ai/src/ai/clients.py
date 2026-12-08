@@ -1,6 +1,7 @@
 """Calls to the recommender and catalog. The page waits for them, so they give up quickly."""
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx2
 
@@ -57,15 +58,19 @@ class CatalogClient:
         return self._json(response)
 
     def movies(self, ids: list[int]) -> dict[int, dict]:
-        """{tmdb_id: details} for those the catalog has, asked one by one (at most a few)."""
-        found = {}
-        for tmdb_id in ids:
-            try:
-                found[tmdb_id] = self.movie(tmdb_id)
-            except ProblemError as problem:
-                if problem.status != 404:
-                    raise
-        return found
+        """{tmdb_id: details} for those the catalog has. Asked all at the same time (at most a
+        few), so this takes as long as the slowest."""
+        with ThreadPoolExecutor(max_workers=max(len(ids), 1)) as pool:
+            answers = list(pool.map(self._movie_or_none, ids))
+        return {tmdb_id: movie for tmdb_id, movie in zip(ids, answers, strict=True) if movie}
+
+    def _movie_or_none(self, tmdb_id: int) -> dict | None:
+        try:
+            return self.movie(tmdb_id)
+        except ProblemError as problem:
+            if problem.status != 404:
+                raise
+            return None
 
     def _get(self, path: str, **kwargs) -> httpx2.Response:
         try:

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Integer, Text, func
+from sqlalchemy import DateTime, Integer, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -15,8 +15,6 @@ class Explanation(Base):
     model. Those are hashed into `grounding_key`."""
 
     __tablename__ = "explanations"
-    # Counting a user's new explanations in the last hour, for the limit.
-    __table_args__ = (Index("explanations_by_user_and_time", "user_id", "created_at"),)
 
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     tmdb_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
@@ -27,3 +25,16 @@ class Explanation(Base):
     based_on: Mapped[list[int]] = mapped_column(ARRAY(Integer))
     model: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ExplanationUsage(Base):
+    """How many new explanations a user asked Claude for in one clock hour, failed ones too.
+    One statement adds one and reads the total, so requests at the same time cannot both
+    get the last one."""
+
+    __tablename__ = "explanation_usage"
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    # The start of the hour.
+    hour: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    made: Mapped[int] = mapped_column(Integer)
