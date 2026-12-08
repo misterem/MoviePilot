@@ -132,15 +132,15 @@
             "required": false,
             "schema": {
               "enum": [
+                "collaborative",
                 "predicted",
                 "similarity"
               ],
               "type": "string",
-              "description": "How to score movies. Each method has its own list.",
-              "default": "predicted",
+              "description": "How to score movies; each method has its own list. Left out: collaborative while its model is loaded, else predicted. The response says which.",
               "title": "Method"
             },
-            "description": "How to score movies. Each method has its own list."
+            "description": "How to score movies; each method has its own list. Left out: collaborative while its model is loaded, else predicted. The response says which."
           }
         ],
         "responses": {
@@ -168,7 +168,7 @@
             "description": "Fewer than 10 ratings"
           },
           "503": {
-            "description": "No embeddings yet, none for the rated movies, or no list yet"
+            "description": "No embeddings yet, none for the rated movies, no list yet, or the collaborative method's model is not loaded"
           }
         }
       }
@@ -215,15 +215,15 @@
             "required": false,
             "schema": {
               "enum": [
+                "collaborative",
                 "predicted",
                 "similarity"
               ],
               "type": "string",
-              "description": "How to score movies. Each method has its own list.",
-              "default": "predicted",
+              "description": "How to score movies; each method has its own list. Left out: collaborative while its model is loaded, else predicted. The response says which.",
               "title": "Method"
             },
-            "description": "How to score movies. Each method has its own list."
+            "description": "How to score movies; each method has its own list. Left out: collaborative while its model is loaded, else predicted. The response says which."
           }
         ],
         "responses": {
@@ -251,7 +251,7 @@
             "description": "Fewer than 10 ratings"
           },
           "503": {
-            "description": "No embeddings yet, none for the rated movies, or no list yet"
+            "description": "No embeddings yet, none for the rated movies, no list yet, or the collaborative method's model is not loaded"
           }
         }
       }
@@ -457,6 +457,7 @@
           "method": {
             "type": "string",
             "enum": [
+              "collaborative",
               "predicted",
               "similarity"
             ],
@@ -550,6 +551,7 @@
           "method": {
             "type": "string",
             "enum": [
+              "collaborative",
               "predicted",
               "similarity"
             ],

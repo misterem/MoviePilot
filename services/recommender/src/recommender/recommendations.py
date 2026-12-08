@@ -24,8 +24,9 @@ RATINGS_FOR_A_LIST = 10
 POOL_SIZE = 1000
 
 
+# Left out, it is None (a query string cannot say "null", so the contract shows only the names).
 MethodQuery = Annotated[
-    Method | None,
+    Method,
     Query(
         description="How to score movies; each method has its own list. Left out: collaborative"
         " while its model is loaded, else predicted. The response says which."
@@ -126,7 +127,7 @@ def recommendations(
     user_id: OwnUserId,
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    method: MethodQuery = None,
+    method: MethodQuery = None,  # type: ignore[assignment]
 ) -> RecommendationList:
     """The "For you" list, read from what the last recompute stored."""
     profile = _profile_with_a_list(session, user_id)
@@ -167,7 +168,7 @@ def movie_match(
     user_id: OwnUserId,
     tmdb_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     session: SessionDep,
-    method: MethodQuery = None,
+    method: MethodQuery = None,  # type: ignore[assignment]
 ) -> Match:
     """The user's match % for one movie, rated or not."""
     _profile_with_a_list(session, user_id)
