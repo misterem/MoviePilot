@@ -47,7 +47,7 @@ The match % and "For you" need one embedding per movie, made once through Amazon
 docker compose run --rm embed   # run again after a new seed, or to continue after a stop
 ```
 
-It skips movies whose text has not changed, so a run that stops (Bedrock throttled, credentials expired, Ctrl+C) continues where it stopped. Only this job gets the key, and `~/.aws` read-only.
+It skips movies whose text has not changed, so a run that stops (Bedrock throttled, credentials expired, Ctrl+C) continues where it stopped. Only this job and the ai service get the key, and `~/.aws` read-only.
 
 ## Turn on "Why you'll like it"
 The top pick on For you and every movie page say why you may like the movie: two sentences from Claude Haiku 4.5 on Amazon Bedrock (`anthropic.claude-haiku-4-5`, about $0.001 each), based on your ratings of the movies most like it. They are cached, and made again only when what they are based on changes.
