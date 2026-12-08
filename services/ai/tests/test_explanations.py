@@ -66,6 +66,14 @@ def test_each_point_of_the_answer_is_a_line_of_the_text(as_user, explainer):
     }
 
 
+def test_an_answer_with_no_text_is_not_stored(as_user, explainer):
+    explainer.answer = "<point></point>"
+    dana = as_user(DANA)
+    assert_problem(dana.get(PATH), 503, "explanation_unavailable")
+    explainer.answer = None
+    assert dana.get(PATH).json()["cached"] is False
+
+
 def test_a_disliked_neighbour_is_given_as_one(as_user, explainer, recommender):
     recommender.neighbours.append({"tmdb_id": SAW, "stars": 1, "similarity": 0.6})
     as_user(DANA).get(PATH)

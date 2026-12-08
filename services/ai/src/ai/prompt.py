@@ -72,10 +72,13 @@ def prompt_facts(movie: dict, *, cast: bool = True) -> dict:
 
 
 def as_lines(answer: str) -> str:
-    """Claude's <point> tags as one line each: the page shows each line as a bullet. An answer
-    without them is kept as it is, and shown as one."""
-    points = [p.strip() for p in re.findall(r"<point>(.*?)</point>", answer, re.DOTALL)]
-    return "\n".join(p for p in points if p) or answer.strip()
+    """Claude's <point> tags as one line each: the page shows each line as a bullet.
+
+    Forgiving, as an answer can be malformed: what is between any two tags is a point, whether
+    or not each tag is closed, and whitespace inside a point (line breaks too) becomes one space.
+    An answer without tags keeps its lines. Empty when there is no text at all."""
+    pieces = re.split(r"</?point>", answer) if "<point>" in answer else answer.split("\n")
+    return "\n".join(" ".join(p.split()) for p in pieces if p.strip())
 
 
 def grounding_key(model: str, message: str) -> str:

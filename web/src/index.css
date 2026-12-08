@@ -727,7 +727,8 @@ h2 {
   border-radius: var(--radius);
 }
 
-.top-pick:hover .top-pick-link {
+/* The link's ::after is the card, so this is any hover on the card except Want to watch. */
+.top-pick-link:hover {
   color: var(--bulb);
 }
 

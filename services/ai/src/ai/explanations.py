@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.security import APIKeyCookie
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -38,7 +38,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 class ExplanationOut(BaseModel):
     tmdb_id: int
-    text: str
+    text: str = Field(description="One sentence per line; the page shows each as a bullet.")
     # The rated movies it is based on, most alike first.
     based_on: list[int]
     # True when it was made earlier for the same grounding.
@@ -129,6 +129,9 @@ def explain(
             )
             raise ProblemError(503, "explanation_unavailable", "No explanation right now") from None
         text = as_lines(result.text)
+        if not text:
+            trace.update(level="ERROR", status_message="Bedrock: an answer with no text")
+            raise ProblemError(503, "explanation_unavailable", "No explanation right now")
         session.execute(
             insert(Explanation)
             .values(

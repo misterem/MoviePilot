@@ -126,7 +126,8 @@
           },
           "text": {
             "type": "string",
-            "title": "Text"
+            "title": "Text",
+            "description": "One sentence per line; the page shows each as a bullet."
           },
           "based_on": {
             "items": {

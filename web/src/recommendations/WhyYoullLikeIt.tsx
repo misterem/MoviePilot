@@ -28,8 +28,9 @@ function LoadedWhy({ userId, tmdbId, level }: { userId: number; tmdbId: number; 
       </Heading>
       {data ? (
         <ul className="why-points">
-          {points(data.text).map((point) => (
-            <li key={point}>{point}</li>
+          {points(data.text).map((point, i) => (
+            // The order never changes, and two points may read the same.
+            <li key={i}>{point}</li>
           ))}
         </ul>
       ) : (

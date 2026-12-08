@@ -1,3 +1,5 @@
+import pytest
+
 from ai.prompt import (
     CAST_SHOWN,
     PROMPT_VERSION,
@@ -83,3 +85,21 @@ def test_the_points_become_one_line_each():
 
 def test_an_answer_without_tags_is_kept_as_it_is():
     assert as_lines("You gave Moon 5 stars. It is quiet.") == "You gave Moon 5 stars. It is quiet."
+
+
+@pytest.mark.parametrize(
+    ("answer", "lines"),
+    [
+        ("<point>A.</point><point>B.", "A.\nB."),  # The last tag is never closed.
+        ("<point>A. <point>B.", "A.\nB."),  # No closing tags at all.
+        ("<point><point>A.</point></point>", "A."),  # Nested.
+        ("<point>A\n  still A.</point>\n<point>B.</point>", "A still A.\nB."),
+        ("A.\n B. ", "A.\nB."),  # No tags: each line as it is.
+    ],
+)
+def test_odd_answers_still_give_one_clean_line_per_point(answer, lines):
+    assert as_lines(answer) == lines
+
+
+def test_an_answer_of_empty_tags_gives_no_text():
+    assert as_lines("<point> </point>\n<point></point>") == ""
