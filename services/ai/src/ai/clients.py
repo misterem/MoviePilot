@@ -56,16 +56,16 @@ class CatalogClient:
             raise ProblemError(404, "movie_not_found", "No movie with this id")
         return self._json(response)
 
-    def titles(self, ids: list[int]) -> dict[int, tuple[str, int | None]]:
-        """{tmdb_id: (title, year)} for the movies the catalog has."""
-        if not ids:
-            return {}
-        body = self._json(self._get("/movies", params={"ids": ids, "page_size": len(ids)}))
-        try:
-            return {m["tmdb_id"]: (m["title"], m.get("year")) for m in body["items"]}
-        except (KeyError, TypeError) as error:
-            logger.warning("catalog answered badly: %s", type(error).__name__)
-            raise _unavailable("catalog") from None
+    def movies(self, ids: list[int]) -> dict[int, dict]:
+        """{tmdb_id: details} for those the catalog has, asked one by one (at most a few)."""
+        found = {}
+        for tmdb_id in ids:
+            try:
+                found[tmdb_id] = self.movie(tmdb_id)
+            except ProblemError as problem:
+                if problem.status != 404:
+                    raise
+        return found
 
     def _get(self, path: str, **kwargs) -> httpx2.Response:
         try:

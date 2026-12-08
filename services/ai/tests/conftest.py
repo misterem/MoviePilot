@@ -68,7 +68,7 @@ class FakeRecommender:
 
 
 class FakeCatalog:
-    """Answers GET /movies/{id} and GET /movies?ids= from MOVIES; `down` fails to connect."""
+    """Answers GET /movies/{id} from MOVIES; `down` fails to connect."""
 
     def __init__(self):
         self.down = False
@@ -77,12 +77,6 @@ class FakeCatalog:
         if self.down:
             raise httpx2.ConnectError("fake outage")
         path = request.url.path
-        if path == "/movies":
-            ids = [int(i) for i in request.url.params.get_list("ids")]
-            items = [summary(i) for i in ids if i in MOVIES]
-            return httpx2.Response(
-                200, json={"items": items, "total": len(items), "page": 1, "page_size": 100}
-            )
         tmdb_id = int(path.rsplit("/", 1)[1])
         if tmdb_id not in MOVIES:
             body = {"type": "urn:moviepilot:problem:movie_not_found", "title": "Not", "status": 404}

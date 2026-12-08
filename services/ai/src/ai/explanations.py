@@ -1,7 +1,7 @@
 """ "Why you'll like it": two sentences grounded in the user's ratings and the movie's text.
 
 Retrieval: the recommender returns the user's rated movies most like this one (by their
-embeddings); catalog gives this movie's text and their titles. Generation: Claude on Bedrock.
+embeddings); catalog gives this movie's text and theirs. Generation: Claude on Bedrock.
 Cached per user, movie and grounding, so a page view costs a Bedrock call only when what the
 explanation is based on has changed."""
 
@@ -78,12 +78,12 @@ def explain(
             span.update(output=neighbours)
         with state.tracer.span("movie text", input={"tmdb_id": tmdb_id}) as span:
             movie = state.catalog.movie(tmdb_id)
-            titles = state.catalog.titles([n["tmdb_id"] for n in neighbours])
-            span.update(output={"movie": movie, "titles": titles})
-        rated = [n for n in neighbours if n["tmdb_id"] in titles]
+            details = state.catalog.movies([n["tmdb_id"] for n in neighbours])
+            span.update(output={"movie": movie, "rated": details})
+        rated = [n for n in neighbours if n["tmdb_id"] in details]
         if not rated:
             raise ProblemError(503, "explanation_unavailable", "Nothing to base it on yet")
-        message = user_message(movie, [(*titles[n["tmdb_id"]], n["stars"]) for n in rated])
+        message = user_message(movie, [(details[n["tmdb_id"]], n["stars"]) for n in rated])
         based_on = [n["tmdb_id"] for n in rated]
         explainer = state.explainer
         key = grounding_key(explainer.model, message)

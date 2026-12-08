@@ -44,7 +44,7 @@ def test_an_explanation_is_grounded_in_the_movie_and_the_nearest_rated_movies(
         "test whether a robot can truly think",
     ]:
         assert fact in user
-    for rated in ["Arrival (2016): 5 stars", "Her (2013): 5 stars", "Moon (2009): 4 stars"]:
+    for rated in ["Arrival (2016): 5 stars", "Her (2013): 5 stars", "Moon (2009): 4 stars."]:
         assert rated in user
     # The recommender is asked with the user's own session, not a shared secret.
     assert recommender.cookies[0].startswith("session=")
@@ -54,8 +54,7 @@ def test_a_disliked_neighbour_is_given_as_one(as_user, explainer, recommender):
     recommender.neighbours.append({"tmdb_id": SAW, "stars": 1, "similarity": 0.6})
     as_user(DANA).get(PATH)
     [(_, user)] = explainer.prompts
-    assert "Saw (2004): 1 star" in user
-    assert "Saw (2004): 1 stars" not in user
+    assert "Saw (2004): 1 star." in user
 
 
 def test_a_second_request_is_served_from_the_cache(as_user, explainer):
