@@ -4,6 +4,7 @@ import pytest
 from recommender.mf import (
     MIN_RATINGS,
     Model,
+    _rmse,
     fold_in,
     load_model,
     predict_catalog,
@@ -155,3 +156,13 @@ def test_training_learns_low_rank_ratings():
     assert error < 0.25 < baseline
     assert model.factors.shape == (movies, rank)
     assert np.array_equal(model.rating_counts, seen.sum(axis=0))
+
+
+def test_the_training_error_in_chunks_is_the_same_as_all_at_once(monkeypatch):
+    users, movies = RNG.integers(0, 50, 1000), RNG.integers(0, 30, 1000)
+    ratings = RNG.uniform(1, 5, 1000)
+    sides = (RNG.normal(size=(50, 4)), RNG.normal(size=50), RNG.normal(size=(30, 4)))
+    args = (users, movies, ratings, 3.5, sides[0], sides[1], sides[2], RNG.normal(size=30))
+    whole = _rmse(*args)
+    monkeypatch.setattr("recommender.mf.CHUNK", 7)
+    assert _rmse(*args) == pytest.approx(whole)

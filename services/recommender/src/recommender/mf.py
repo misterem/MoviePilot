@@ -150,13 +150,8 @@ def train(
             by_movie, users, ratings - average, user_factors, user_biases,
             movie_factors, movie_biases, regularization,
         )  # fmt: skip
-        predicted = (
-            average
-            + user_biases[users]
-            + movie_biases[movies]
-            + np.einsum("ij,ij->i", user_factors[users], movie_factors[movies])
-        )
-        error = np.sqrt(np.mean((predicted - ratings) ** 2))
+        error = _rmse(users, movies, ratings, average, user_factors, user_biases,
+                      movie_factors, movie_biases)  # fmt: skip
         logger.info("pass %d of %d: training RMSE %.4f", iteration + 1, iterations, error)
     return Model(
         tmdb_ids=np.asarray(tmdb_ids, dtype=np.int64),
@@ -167,6 +162,25 @@ def train(
         regularization=regularization,
         version=version,
     )
+
+
+# Ratings at a time when measuring the error: all 26 M at once would need gigabytes.
+CHUNK = 1_000_000
+
+
+def _rmse(users, movies, ratings, average, user_factors, user_biases, movie_factors, movie_biases):
+    """How far the model's predictions are from the training ratings, in stars."""
+    squares = 0.0
+    for start in range(0, len(ratings), CHUNK):
+        u, m = users[start : start + CHUNK], movies[start : start + CHUNK]
+        predicted = (
+            average
+            + user_biases[u]
+            + movie_biases[m]
+            + np.einsum("ij,ij->i", user_factors[u], movie_factors[m])
+        )
+        squares += float(np.sum((predicted - ratings[start : start + CHUNK]) ** 2))
+    return np.sqrt(squares / len(ratings))
 
 
 def _groups(index: np.ndarray, count: int) -> tuple[np.ndarray, np.ndarray]:
