@@ -42,7 +42,7 @@ staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 mkdir -p "$staging/infra/postgres" "$staging/infra/aws/ec2"
 cp compose.yaml "$staging/"
-cp infra/postgres/init.sh "$staging/infra/postgres/"
+cp infra/postgres/init.sh infra/postgres/refresh-collation.sql "$staging/infra/postgres/"
 cp infra/aws/compose.prod.yaml "$staging/infra/aws/"
 cp infra/aws/ec2/*.sh infra/aws/ec2/*.py "$staging/infra/aws/ec2/"
 echo "$version" >"$staging/VERSION"
