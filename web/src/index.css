@@ -670,6 +670,7 @@ h2 {
 
 /* For you: the best match, large, above the grid. */
 .top-pick {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 2.25rem;
@@ -711,6 +712,37 @@ h2 {
 
 .top-pick-overview {
   max-width: 62ch;
+}
+
+/* The title link covers the whole card, as the grid's cards are links; Want to watch sits
+   above it. */
+.top-pick-link {
+  text-decoration: none;
+}
+
+.top-pick-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+
+.top-pick:hover .top-pick-link {
+  color: var(--bulb);
+}
+
+.top-pick-link:focus-visible {
+  outline: none;
+}
+
+.top-pick-link:focus-visible::after {
+  outline: 3px solid var(--bulb);
+  outline-offset: 2px;
+}
+
+.top-pick .movie-actions-row .button {
+  position: relative;
+  z-index: 1;
 }
 
 /* "Why you'll like it": plain text, not yellow; it explains, it is not a score. */

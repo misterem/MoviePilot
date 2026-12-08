@@ -352,9 +352,9 @@ test("for you shows the best match large, then the rest with their match", async
   const top = await screen.findByRole("article", { name: "Moon" });
   expect(within(top).getByRole("img", { name: "94% match" })).toBeTruthy();
   expect(await within(top).findByText("Moon overview.")).toBeTruthy();
-  expect(within(top).getByRole("link", { name: "Open movie" }).getAttribute("href")).toBe(
-    "/movies/3",
-  );
+  // The title is the link, stretched over the whole card (CSS); no separate button.
+  expect(within(top).getByRole("link", { name: "Moon" }).getAttribute("href")).toBe("/movies/3");
+  expect(within(top).queryByRole("link", { name: "Open movie" })).toBeNull();
   const arrival = screen.getByRole("link", { name: /Arrival/ });
   expect(within(arrival).getByRole("img", { name: "91% match" })).toBeTruthy();
   expect(screen.getByRole("link", { name: /Her/ })).toBeTruthy();
