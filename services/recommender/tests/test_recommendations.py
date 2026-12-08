@@ -355,3 +355,81 @@ def test_predictions_in_chunks_are_the_same_as_all_at_once(random_catalog, monke
     whole[rows, np.arange(len(rows))] = 0
     monkeypatch.setattr("recommender.profiles.CHUNK", 7)  # Rated movies fall in several chunks.
     np.testing.assert_allclose(_predict(matrix, rows, stars), predicted_stars(whole, stars))
+
+
+# GET /recommendations/{user}/movies/{tmdb_id}/neighbours: the rated movies most like a movie,
+# which the ai service grounds "Why you'll like it" in.
+
+LIKED_SCIFI = list(SCIFI)[:6]
+HATED_HORROR = list(HORROR)[:4]
+
+
+@pytest.fixture
+def dana_rated(catalog, recompute, as_user):
+    recompute(DANA, loves_scifi_hates_horror())
+    return as_user(DANA)
+
+
+def neighbours(client, tmdb_id: int, **params):
+    response = client.get(f"/recommendations/{DANA}/movies/{tmdb_id}/neighbours", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_movie_like_the_liked_ones_gets_liked_neighbours_most_alike_first(dana_rated):
+    body = neighbours(dana_rated, list(SCIFI)[8])
+    items = body["items"]
+    assert body["tmdb_id"] == list(SCIFI)[8]
+    assert len(items) == 3
+    assert {item["tmdb_id"] for item in items} <= set(LIKED_SCIFI)
+    assert all(item["stars"] == 5 for item in items)
+    similarities = [item["similarity"] for item in items]
+    assert similarities == sorted(similarities, reverse=True)
+
+
+def test_a_disliked_movie_closer_than_the_liked_ones_is_added(dana_rated):
+    items = neighbours(dana_rated, list(HORROR)[8])["items"]
+    liked = [item for item in items if item["stars"] >= 4]
+    disliked = [item for item in items if item["stars"] <= 2]
+    assert len(liked) == 3
+    assert len(disliked) == 1
+    assert disliked[0]["tmdb_id"] in HATED_HORROR
+    assert disliked[0]["similarity"] > min(item["similarity"] for item in liked)
+
+
+def test_a_disliked_movie_less_alike_than_the_liked_ones_is_left_out(dana_rated):
+    items = neighbours(dana_rated, list(SCIFI)[8])["items"]
+    assert all(item["stars"] >= 4 for item in items)
+
+
+def test_limit_sets_how_many_liked_movies(dana_rated):
+    assert len(neighbours(dana_rated, list(SCIFI)[8], limit=1)["items"]) == 1
+
+
+def test_a_rated_movie_is_not_its_own_neighbour(dana_rated):
+    rated = LIKED_SCIFI[0]
+    assert rated not in {item["tmdb_id"] for item in neighbours(dana_rated, rated)["items"]}
+
+
+def test_with_nothing_liked_the_nearest_of_any_rating_are_given(catalog, recompute, as_user):
+    recompute(DANA, {m: 3 for m in LIKED_SCIFI} | {m: 2 for m in HATED_HORROR})
+    items = neighbours(as_user(DANA), list(SCIFI)[8])["items"]
+    assert len(items) == 3
+    assert {item["tmdb_id"] for item in items} <= set(LIKED_SCIFI)
+
+
+def test_a_movie_without_an_embedding_is_not_found(dana_rated):
+    response = dana_rated.get(f"/recommendations/{DANA}/movies/{UNKNOWN}/neighbours")
+    assert_problem(response, 404, "movie_not_found")
+
+
+def test_under_ten_ratings_there_are_no_neighbours(catalog, recompute, as_user):
+    recompute(DANA, {m: 5 for m in LIKED_SCIFI})
+    response = as_user(DANA).get(f"/recommendations/{DANA}/movies/{list(ROMANCE)[0]}/neighbours")
+    assert_problem(response, 409, "need_more_ratings")
+
+
+def test_only_the_signed_in_user_may_ask(dana_rated, as_user, app):
+    path = f"/recommendations/{DANA}/movies/{list(SCIFI)[8]}/neighbours"
+    assert_problem(as_user(LEE).get(path), 403, "not_your_profile")
+    assert_problem(TestClient(app).get(path), 401, "not_signed_in")
