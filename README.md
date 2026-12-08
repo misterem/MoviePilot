@@ -35,7 +35,7 @@ docker compose run --rm omdb-enricher   # scores from OMDB, up to 980 a day; run
 ```
 
 ## Turn on recommendations
-The match % and "For you" need one embedding per movie, made once through Amazon Bedrock (Titan Text Embeddings V2, about $0.02 for 5,000 movies). Only this job uses AWS.
+The match % and "For you" need one embedding per movie, made once through Amazon Bedrock (Titan Text Embeddings V2, about $0.02 for 5,000 movies). Only this job and "Why you'll like it" use AWS.
 
 1. Get access to **Titan Text Embeddings V2** (`amazon.titan-embed-text-v2:0`) in one of two ways:
    - a **Bedrock API key** that may call it: put it in `.env` as `AWS_BEARER_TOKEN_BEDROCK`;
@@ -48,6 +48,14 @@ docker compose run --rm embed   # run again after a new seed, or to continue aft
 ```
 
 It skips movies whose text has not changed, so a run that stops (Bedrock throttled, credentials expired, Ctrl+C) continues where it stopped. Only this job gets the key, and `~/.aws` read-only.
+
+## Turn on "Why you'll like it"
+The top pick on For you and every movie page say why you may like the movie: two sentences from Claude Haiku 4.5 on Amazon Bedrock (`anthropic.claude-haiku-4-5`, about $0.001 each), based on your ratings of the movies most like it. They are cached, and made again only when what they are based on changes.
+
+1. The same Bedrock access as the embed job (`AWS_BEARER_TOKEN_BEDROCK` or `AWS_PROFILE`, and `AWS_REGION` in `.env`), allowed to call that Claude model. Another model: set `EXPLAIN_MODEL`.
+2. Optional, to see every Claude call (prompt, answer, tokens, cost, time): a free [Langfuse Cloud](https://cloud.langfuse.com) project. Its API keys go in `.env` as `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and its region's address as `LANGFUSE_HOST`. Without them nothing is traced.
+
+Without Bedrock the site works as before; the explanation is left out.
 
 ## Deploy to AWS
 The site runs on one EC2 instance (see [spec section 7](docs/spec.md#7-cloud-architecture)). Everything is in the CloudFormation stack `moviepilot` (`infra/aws/moviepilot.yaml`, region `us-east-1`). A merge to `main` deploys by itself (`.github/workflows/deploy.yml`).
