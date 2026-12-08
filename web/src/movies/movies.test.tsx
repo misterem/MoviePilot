@@ -163,6 +163,25 @@ test("the movie page works with everything missing", async () => {
   expect(screen.queryByText("Director")).toBeNull();
 });
 
+test("the IMDb score links to the movie on IMDb, in a new tab", async () => {
+  renderAt("/movies/329865");
+  const link = await screen.findByRole("link", { name: "IMDb (opens in a new tab)" });
+  expect(link.getAttribute("href")).toBe("https://www.imdb.com/title/tt2543164/");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+});
+
+test("without a rating the IMDb link is still there; without an IMDb id there is none", async () => {
+  renderAt("/movies/2");
+  expect(await screen.findByRole("link", { name: /^IMDb/ })).toBeTruthy();
+  cleanup();
+  answers["/api/catalog/movies/2"] = () => ({ ...BARE, imdb_id: null });
+  renderAt("/movies/2");
+  expect(await screen.findByRole("heading", { name: "Obscure" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /^IMDb/ })).toBeNull();
+  expect(screen.getByText("IMDb")).toBeTruthy();
+});
+
 test("a poster that does not load is replaced by the title", async () => {
   renderAt("/browse");
   const arrival = await screen.findByRole("link", { name: /Arrival/ });
