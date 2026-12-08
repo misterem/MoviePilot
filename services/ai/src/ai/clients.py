@@ -1,0 +1,95 @@
+"""Calls to the recommender and catalog. The page waits for them, so they give up quickly."""
+
+import logging
+
+import httpx2
+
+from moviepilot_common import ProblemError, sessions
+
+logger = logging.getLogger(__name__)
+
+TIMEOUT = httpx2.Timeout(2.0, connect=0.5)
+# The recommender's answers passed on to the browser as they are.
+PASSED_ON = {404: "movie_not_found", 409: "need_more_ratings", 503: "profile_not_ready"}
+
+
+class RecommenderClient:
+    def __init__(self, base_url: str, transport: httpx2.BaseTransport | None = None):
+        self._client = httpx2.Client(base_url=base_url, timeout=TIMEOUT, transport=transport)
+
+    def neighbours(self, user_id: int, tmdb_id: int, session_token: str) -> list[dict]:
+        """The user's rated movies most like this one: [{tmdb_id, stars, similarity}].
+
+        Asks with the user's own session, so it reads only what the user may read."""
+        try:
+            response = self._client.get(
+                f"/recommendations/{user_id}/movies/{tmdb_id}/neighbours",
+                headers={"Cookie": f"{sessions.COOKIE}={session_token}"},
+            )
+        except httpx2.HTTPError as error:
+            logger.warning("recommender failed: %s", type(error).__name__)
+            raise _unavailable("recommender") from None
+        problem = _problem(response)
+        if response.status_code in PASSED_ON and problem.get("type", "").endswith(
+            PASSED_ON[response.status_code]
+        ):
+            code = PASSED_ON[response.status_code]
+            raise ProblemError(
+                response.status_code, code, problem.get("title", code), problem.get("detail")
+            )
+        try:
+            response.raise_for_status()
+            return response.json()["items"]
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("recommender answered badly: %s", type(error).__name__)
+            raise _unavailable("recommender") from None
+
+
+class CatalogClient:
+    def __init__(self, base_url: str, transport: httpx2.BaseTransport | None = None):
+        self._client = httpx2.Client(base_url=base_url, timeout=TIMEOUT, transport=transport)
+
+    def movie(self, tmdb_id: int) -> dict:
+        """The movie's details: title, year, genres, director, cast, overview, ..."""
+        response = self._get(f"/movies/{tmdb_id}")
+        if response.status_code == 404:
+            raise ProblemError(404, "movie_not_found", "No movie with this id")
+        return self._json(response)
+
+    def titles(self, ids: list[int]) -> dict[int, tuple[str, int | None]]:
+        """{tmdb_id: (title, year)} for the movies the catalog has."""
+        if not ids:
+            return {}
+        body = self._json(self._get("/movies", params={"ids": ids, "page_size": len(ids)}))
+        try:
+            return {m["tmdb_id"]: (m["title"], m.get("year")) for m in body["items"]}
+        except (KeyError, TypeError) as error:
+            logger.warning("catalog answered badly: %s", type(error).__name__)
+            raise _unavailable("catalog") from None
+
+    def _get(self, path: str, **kwargs) -> httpx2.Response:
+        try:
+            return self._client.get(path, **kwargs)
+        except httpx2.HTTPError as error:
+            logger.warning("catalog failed: %s", type(error).__name__)
+            raise _unavailable("catalog") from None
+
+    def _json(self, response: httpx2.Response) -> dict:
+        try:
+            response.raise_for_status()
+            return response.json()
+        except (httpx2.HTTPError, ValueError) as error:
+            logger.warning("catalog answered badly: %s", type(error).__name__)
+            raise _unavailable("catalog") from None
+
+
+def _problem(response: httpx2.Response) -> dict:
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _unavailable(service: str) -> ProblemError:
+    return ProblemError(503, f"{service}_unavailable", f"The {service} could not be reached")

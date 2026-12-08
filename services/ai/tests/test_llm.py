@@ -1,0 +1,87 @@
+"""The Bedrock client's handling of answers and failures, with the SDK call faked."""
+
+from types import SimpleNamespace
+
+import anthropic
+import httpx2
+import pytest
+
+from ai.llm import BedrockExplainer, ExplanationUnavailable
+from ai.tracing import LangfuseTracer, NoTracer, make_tracer
+
+
+def answer(text: str = "You gave Arrival 5 stars.", stop_reason: str = "end_turn"):
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=text)],
+        stop_reason=stop_reason,
+        usage=SimpleNamespace(input_tokens=650, output_tokens=35),
+    )
+
+
+def explainer_answering(result) -> tuple[BedrockExplainer, list[dict]]:
+    calls: list[dict] = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    explainer = BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")
+    explainer._client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    return explainer, calls
+
+
+def test_the_answer_text_and_tokens_are_returned():
+    explainer, calls = explainer_answering(answer())
+    generation = explainer.explain("system", "user")
+    assert generation.text == "You gave Arrival 5 stars."
+    assert (generation.input_tokens, generation.output_tokens) == (650, 35)
+    assert calls[0]["model"] == "anthropic.claude-haiku-4-5"
+    assert calls[0]["system"] == "system"
+    assert calls[0]["messages"] == [{"role": "user", "content": "user"}]
+
+
+request = httpx2.Request("POST", "https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        anthropic.APIConnectionError(request=request),
+        anthropic.APITimeoutError(request=request),
+        anthropic.RateLimitError(
+            "slow down", response=httpx2.Response(429, request=request), body=None
+        ),
+        anthropic.PermissionDeniedError(
+            "no", response=httpx2.Response(403, request=request), body=None
+        ),
+    ],
+)
+def test_bedrock_failures_become_unavailable(failure):
+    explainer, _ = explainer_answering(failure)
+    with pytest.raises(ExplanationUnavailable, match=type(failure).__name__):
+        explainer.explain("system", "user")
+
+
+@pytest.mark.parametrize("result", [answer(stop_reason="refusal"), answer(text="  ")])
+def test_a_refusal_or_empty_answer_is_unavailable(result):
+    explainer, _ = explainer_answering(result)
+    with pytest.raises(ExplanationUnavailable):
+        explainer.explain("system", "user")
+
+
+def test_the_client_is_made_on_first_use_so_the_service_starts_without_credentials():
+    assert BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")._client is None
+
+
+def test_tracing_is_off_without_keys():
+    assert isinstance(make_tracer("", "", "https://cloud.langfuse.com", "test"), NoTracer)
+    with NoTracer().trace("t", 1, {}) as trace, NoTracer().span("s") as span:
+        trace.update(output="x")
+        span.update(output="y")
+
+
+def test_tracing_is_on_with_keys():
+    tracer = make_tracer("pk-lf-test", "sk-lf-test", "http://127.0.0.1:9", "test")
+    assert isinstance(tracer, LangfuseTracer)
