@@ -67,7 +67,11 @@ function Movie({ id }: { id: string }) {
         <div className="match-and-scores">
           <MovieMatch tmdbId={movie.tmdb_id} />
           <dl className="scores">
-            <Score name="IMDb" value={outOfTen(movie.imdb_rating)} />
+            <Score
+              name="IMDb"
+              value={outOfTen(movie.imdb_rating)}
+              href={movie.imdb_id ? `https://www.imdb.com/title/${movie.imdb_id}/` : undefined}
+            />
             <Score name="Metacritic" value={movie.metacritic?.toString() ?? MISSING} />
             <Score name="TMDB" value={outOfTen(movie.tmdb_score)} />
           </dl>
@@ -94,13 +98,37 @@ function Movie({ id }: { id: string }) {
   );
 }
 
-export function Score({ name, value }: { name: string; value: string }) {
+/** A score. With `href`, the whole tile opens that page in a new tab. */
+export function Score({ name, value, href }: { name: string; value: string; href?: string }) {
   return (
-    <div>
-      <dt>{name}</dt>
+    <div className={href ? "score-link" : undefined}>
+      <dt>
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`${name} (opens in a new tab)`}
+          >
+            {name}
+            <OutArrow />
+          </a>
+        ) : (
+          name
+        )}
+      </dt>
       <dd>
         <Value text={value} />
       </dd>
     </div>
+  );
+}
+
+/** "Opens another site": decoration, the link says it in words. */
+function OutArrow() {
+  return (
+    <svg className="out-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M5.5 3.5h7v7M12.5 3.5l-9 9" />
+    </svg>
   );
 }

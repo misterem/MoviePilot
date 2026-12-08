@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.security import APIKeyCookie
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -18,7 +18,7 @@ from moviepilot_common import ProblemError, sessions
 
 from .llm import ExplanationUnavailable
 from .models import Explanation, ExplanationUsage
-from .prompt import PROMPT_VERSION, SYSTEM, grounding_key, prompt_facts, user_message
+from .prompt import PROMPT_VERSION, SYSTEM, as_lines, grounding_key, prompt_facts, user_message
 
 MAX_ID = 2**31 - 1
 TRACE_NAME = "why-youll-like-it"
@@ -38,7 +38,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 class ExplanationOut(BaseModel):
     tmdb_id: int
-    text: str
+    text: str = Field(description="One sentence per line; the page shows each as a bullet.")
     # The rated movies it is based on, most alike first.
     based_on: list[int]
     # True when it was made earlier for the same grounding.
@@ -128,21 +128,25 @@ def explain(
                 metadata=context | {"cached": False},
             )
             raise ProblemError(503, "explanation_unavailable", "No explanation right now") from None
+        text = as_lines(result.text)
+        if not text:
+            trace.update(level="ERROR", status_message="Bedrock: an answer with no text")
+            raise ProblemError(503, "explanation_unavailable", "No explanation right now")
         session.execute(
             insert(Explanation)
             .values(
                 user_id=user_id,
                 tmdb_id=tmdb_id,
                 grounding_key=key,
-                text=result.text,
+                text=text,
                 based_on=based_on,
                 model=result.model,
             )
             .on_conflict_do_nothing()
         )
         session.commit()
-        trace.update(output=result.text, metadata=context | {"cached": False})
-        return ExplanationOut(tmdb_id=tmdb_id, text=result.text, based_on=based_on, cached=False)
+        trace.update(output=text, metadata=context | {"cached": False})
+        return ExplanationOut(tmdb_id=tmdb_id, text=text, based_on=based_on, cached=False)
 
 
 def _count_a_call(session: Session, user_id: int, per_hour: int) -> None:

@@ -2,10 +2,11 @@
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable
 
 # Raise when the wording below changes, so cached explanations are made again.
-PROMPT_VERSION = 4
+PROMPT_VERSION = 5
 CAST_SHOWN = 5
 # The catalog fields the prompt uses. Rated movies are given all but the cast.
 PROMPT_FIELDS = ("title", "year", "genres", "director", "cast", "overview")
@@ -24,7 +25,12 @@ Write exactly two sentences, addressed to the user as "you", on why they may lik
 - Do not invent plot points, awards, people or facts that are not given. No spoilers
   beyond the overview.
 - Do not mention percentages, scores, similarity or that you are an AI.
-- Plain text, under 60 words."""
+- Plain text, under 60 words.
+
+Format: each sentence inside its own <point> tag, and nothing outside the tags:
+<point>First sentence.</point>
+<point>Second sentence.</point>
+They are shown as two bullet points, so each must read well alone."""
 
 
 def user_message(movie: dict, rated: Iterable[tuple[dict, int]]) -> str:
@@ -63,6 +69,16 @@ def prompt_facts(movie: dict, *, cast: bool = True) -> dict:
     if "cast" in facts:
         facts["cast"] = facts["cast"][:CAST_SHOWN]
     return facts
+
+
+def as_lines(answer: str) -> str:
+    """Claude's <point> tags as one line each: the page shows each line as a bullet.
+
+    Forgiving, as an answer can be malformed: what is between any two tags is a point, whether
+    or not each tag is closed, and whitespace inside a point (line breaks too) becomes one space.
+    An answer without tags keeps its lines. Empty when there is no text at all."""
+    pieces = re.split(r"</?point>", answer) if "<point>" in answer else answer.split("\n")
+    return "\n".join(" ".join(p.split()) for p in pieces if p.strip())
 
 
 def grounding_key(model: str, message: str) -> str:

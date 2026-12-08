@@ -352,9 +352,9 @@ test("for you shows the best match large, then the rest with their match", async
   const top = await screen.findByRole("article", { name: "Moon" });
   expect(within(top).getByRole("img", { name: "94% match" })).toBeTruthy();
   expect(await within(top).findByText("Moon overview.")).toBeTruthy();
-  expect(within(top).getByRole("link", { name: "Open movie" }).getAttribute("href")).toBe(
-    "/movies/3",
-  );
+  // The title is the link, stretched over the whole card (CSS); no separate button.
+  expect(within(top).getByRole("link", { name: "Moon" }).getAttribute("href")).toBe("/movies/3");
+  expect(within(top).queryByRole("link", { name: "Open movie" })).toBeNull();
   const arrival = screen.getByRole("link", { name: /Arrival/ });
   expect(within(arrival).getByRole("img", { name: "91% match" })).toBeTruthy();
   expect(screen.getByRole("link", { name: /Her/ })).toBeTruthy();
@@ -566,6 +566,18 @@ test("the movie page says why you'll like it", async () => {
   renderAt("/movies/1");
   expect(await screen.findByText("You gave Moon 5 stars.")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Why you'll like it" })).toBeTruthy();
+});
+
+test("each sentence of the explanation is its own bullet, after a sparkle", async () => {
+  rated(10);
+  answers[`GET ${WHY}/1`] = explanation(1, "You gave Moon 5 stars.\n\nIt is just as quiet.\n");
+  renderAt("/movies/1");
+  const why = await screen.findByRole("region", { name: "Why you'll like it" });
+  const points = await within(why).findAllByRole("listitem");
+  expect(points.map((p) => p.textContent)).toEqual(["You gave Moon 5 stars.", "It is just as quiet."]);
+  // Decoration only: the heading is read as its words alone.
+  const sparkle = within(why).getByRole("heading").querySelector("svg");
+  expect(sparkle?.getAttribute("aria-hidden")).toBe("true");
 });
 
 test("with the ai service or Bedrock down, the page leaves it out and works", async () => {

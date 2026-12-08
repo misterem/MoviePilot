@@ -23,10 +23,16 @@ function LoadedWhy({ userId, tmdbId, level }: { userId: number; tmdbId: number; 
   return (
     <section className="why" aria-labelledby={id} aria-busy={!data}>
       <Heading id={id} className="why-title">
+        <Sparkle />
         Why you'll like it
       </Heading>
       {data ? (
-        <p className="why-text">{data.text}</p>
+        <ul className="why-points">
+          {points(data.text).map((point, i) => (
+            // The order never changes, and two points may read the same.
+            <li key={i}>{point}</li>
+          ))}
+        </ul>
       ) : (
         <div className="why-loading" role="status" aria-label="Loading why you'll like it">
           <span />
@@ -34,5 +40,25 @@ function LoadedWhy({ userId, tmdbId, level }: { userId: number; tmdbId: number; 
         </div>
       )}
     </section>
+  );
+}
+
+/** The explanation has one sentence per line; each becomes a bullet. */
+function points(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** Marks the text as written by AI: one large four-pointed star and two small ones. Drawn
+ * in the text colour; decoration only, so screen readers skip it. */
+function Sparkle() {
+  return (
+    <svg className="why-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M15 4c.6 3.9 1.9 5.2 5.8 5.8v.4c-3.9.6-5.2 1.9-5.8 5.8h-.4c-.6-3.9-1.9-5.2-5.8-5.8v-.4c3.9-.6 5.2-1.9 5.8-5.8z" />
+      <path d="M6.5 2c.3 1.9.9 2.6 2.8 2.9v.3c-1.9.3-2.5.9-2.8 2.8h-.3c-.3-1.9-.9-2.5-2.8-2.8v-.3c1.9-.3 2.5-1 2.8-2.9z" />
+      <path d="M6.5 14c.3 1.9.9 2.6 2.8 2.9v.3c-1.9.3-2.5.9-2.8 2.8h-.3c-.3-1.9-.9-2.5-2.8-2.8v-.3c1.9-.3 2.5-1 2.8-2.9z" />
+    </svg>
   );
 }

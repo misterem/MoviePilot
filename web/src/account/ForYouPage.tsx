@@ -152,7 +152,8 @@ function ListProblem({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-/** The best match, large: ticket, title, facts, scores and Want to watch. */
+/** The best match, large: ticket, title, facts, scores and Want to watch. Like the other
+ * cards, a click anywhere on it opens the movie: its title link covers the card (CSS). */
 function TopPick({ movie, match }: { movie: MovieSummary; match: Match }) {
   const { answers, setWatchlist } = useAccount();
   const { data: detail } = useApi<MovieDetail>(`/api/catalog/movies/${movie.tmdb_id}`);
@@ -186,7 +187,9 @@ function TopPick({ movie, match }: { movie: MovieSummary; match: Match }) {
           <MatchTicket pct={match.match_pct} size="medium" />
           <div>
             <h2 id="top-pick-title" className="top-pick-title">
-              {movie.title}
+              <Link to={`/movies/${movie.tmdb_id}`} className="top-pick-link">
+                {movie.title}
+              </Link>
             </h2>
             <p className="quiet">{facts.filter(Boolean).join(", ") || MISSING}</p>
           </div>
@@ -207,9 +210,6 @@ function TopPick({ movie, match }: { movie: MovieSummary; match: Match }) {
           >
             Want to watch
           </button>
-          <Link to={`/movies/${movie.tmdb_id}`} className="button button-link">
-            Open movie
-          </Link>
         </div>
         {failed && <p role="alert">That was not saved. Try again.</p>}
       </div>

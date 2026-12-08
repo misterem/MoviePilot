@@ -44,3 +44,9 @@
 5. Contracts, compose, `.env.example`, put-secrets, spec (RAG wording, `movie_chunk` removed, cache key), roadmap, README.
 6. Run it: explanations on both screens, a cached second load, Bedrock down (bad region or blocked network) with the list still shown, ai stopped.
 7. PR, walk-through; after merge, keys in SSM, check on the site and in Langfuse.
+
+## Follow-up: sparkle and bullets (`feat/why-polish`)
+
+- A sparkle icon (inline SVG, text colour, hidden from screen readers) before "Why you'll like it".
+- The two sentences as two bullets. Claude writes each inside a `<point>` tag, which it follows reliably (asked for line breaks, it joined the sentences in 6 of 7 tries). The ai service stores them one per line, and the page shows each line as a bullet. An answer without tags is kept as one bullet. `PROMPT_VERSION` 5 makes the cached one-line answers again on their next view. The API does not change.
+
