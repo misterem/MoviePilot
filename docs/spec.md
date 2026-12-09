@@ -227,7 +227,7 @@ flowchart TB
 | LLM | Bedrock stubbed with a fake; for fixed prompts, a scripted fake model's tool calls must reach the right services with the right filters, and the results must come back to it | pytest, a scripted fake with the Bedrock client's interface |
 | Contract | Responses match `contracts/openapi/*.json` | schemathesis |
 | Model quality | v1 vs v2 on a MovieLens holdout (RMSE, precision@10); v2 saved only if it wins. CI trains on a small fixture | train job |
-| UI | Components; the main flow end to end (sign in, rate 10, For you, movie page, Why you'll like it, Ask) and the same with ai down, on a test stack (`compose.e2e.yaml`: its own database and port, 60 made-up movies, fake Google sign-in, Claude and embeddings switched on by `E2E_FAKES`, which users-ratings refuses with secure cookies) | Vitest, Playwright (`scripts/e2e.sh`) |
+| UI | Components; the main flow end to end (sign in, rate 10, For you, movie page, Why you'll like it, Ask) the same with ai down, and Rate's buttons on screen on a phone, on a test stack (`compose.e2e.yaml`: its own database and port, 60 made-up movies, fake Google sign-in, Claude and embeddings switched on by `E2E_FAKES`, which users-ratings refuses with secure cookies) | Vitest, Playwright (`scripts/e2e.sh`) |
 
 CI (GitHub Actions, every PR): ruff + tests for every service + UI lint, tests and build; the end-to-end test; shellcheck, cfn-lint and the Caddyfile. CD on merge to `main`: the same checks → ARM images → ECR → deploy to EC2 (see section 7).
 

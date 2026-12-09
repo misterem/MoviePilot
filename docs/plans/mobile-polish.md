@@ -30,3 +30,8 @@ Colours: no new ones; the account initial uses the existing neutral tokens (yell
 3. Account menu.
 4. Rate bar on phones, with the Playwright phone check.
 5. Check by hand on both sizes; PR; review in a fresh chat.
+
+## Checked
+- Vitest: 83 tests, lint and types pass. `scripts/e2e.sh`: main flow, the new phone check and ai down all pass; the stack is removed after.
+- By hand on the local stack, 375 px: Rate fits one screen with the bar at the bottom ("Seen it? Rate it." is left out there; the stars keep their "Your rating" label); the account menu opens under the initial; a 4-line Ask request shows in full. 1280 px: Rate as before, the account button shows the initial and the name.
+- Found while checking: the Ask box needed its own top and bottom padding and the border in its height, or the first line was cut off.
