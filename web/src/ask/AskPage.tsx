@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useAccount } from "../account/AccountProvider";
 import { Progress } from "../account/Progress";
@@ -64,6 +64,14 @@ function Ask({ userId }: { userId: number }) {
     last ? { kind: "answered", result: last.result } : { kind: "idle" },
   );
   const controller = useRef<AbortController>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // The box grows with the request, so a long one stays readable on a phone (CSS caps it).
+  useLayoutEffect(() => {
+    const field = box.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }, [request]);
   useEffect(() => () => controller.current?.abort(), []);
 
   async function ask(event: FormEvent) {
@@ -97,13 +105,23 @@ function Ask({ userId }: { userId: number }) {
         Ask in your own words. AI picks from movies you haven't rated, based on your ratings.
       </p>
       <form className="search-row ask-form" onSubmit={ask}>
-        <input
-          className="field search-field"
+        <textarea
+          ref={box}
+          className="field search-field ask-field"
           aria-label="Ask for a movie"
           placeholder={EXAMPLE}
           maxLength={200}
+          rows={1}
+          enterKeyHint="send"
           value={request}
-          onChange={(event) => setRequest(event.target.value)}
+          // One line of text: a pasted line break becomes a space.
+          onChange={(event) => setRequest(event.target.value.replace(/\s*\n\s*/g, " "))}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
         />
         <button type="submit" className="button ask-button" aria-disabled={asking}>
           <Sparkle className="ask-sparkle" />

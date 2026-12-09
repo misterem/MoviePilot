@@ -869,6 +869,15 @@ h2 {
   min-height: 3.5rem;
 }
 
+/* A text box that grows with the request (AskPage sets its height), up to about 4 lines. */
+.ask-field {
+  resize: none;
+  overflow-y: auto;
+  max-height: 8.5rem;
+  font: inherit;
+  line-height: 1.4;
+}
+
 .ask-button {
   min-height: 3.5rem;
   background: var(--text);

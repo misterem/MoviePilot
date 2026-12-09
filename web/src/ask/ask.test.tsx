@@ -99,6 +99,17 @@ function asked() {
   return requests.filter((r) => r.method === "POST" && r.path === ASK);
 }
 
+test("the box wraps a long request, Enter sends it, and line breaks become spaces", async () => {
+  renderAsk();
+  const box = await screen.findByRole("textbox", { name: "Ask for a movie" });
+  expect(box.tagName).toBe("TEXTAREA");
+  expect(box.getAttribute("enterkeyhint")).toBe("send");
+  fireEvent.change(box, { target: { value: "a 90s\ncomedy" } });
+  expect((box as HTMLTextAreaElement).value).toBe("a 90s comedy");
+  fireEvent.keyDown(box, { key: "Enter" });
+  await vi.waitFor(() => expect(asked()).toHaveLength(1));
+});
+
 test("a request is answered with picks, each with its match and reason", async () => {
   renderAsk();
   await ask("Something like Arrival but lighter, under 2 h");
