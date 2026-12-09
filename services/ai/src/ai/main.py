@@ -5,6 +5,7 @@ from moviepilot_common import Settings, create_base_app, make_engine
 
 from . import agent, explanations
 from .clients import CatalogClient, RecommenderClient, UsersRatingsClient
+from .e2e import E2eChat, E2eExplainer
 from .llm import BedrockChat, BedrockExplainer
 from .tracing import make_tracer
 
@@ -27,6 +28,8 @@ class AiSettings(Settings):
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
     langfuse_environment: str = "local"
+    # The end-to-end test stack's fake Claude (e2e.py).
+    e2e_fakes: bool = False
 
 
 def create_app() -> FastAPI:
@@ -38,8 +41,11 @@ def create_app() -> FastAPI:
     app.state.recommender = RecommenderClient(settings.recommender_url)
     app.state.catalog = CatalogClient(settings.catalog_url)
     app.state.users_ratings = UsersRatingsClient(settings.users_ratings_url)
-    app.state.explainer = BedrockExplainer(settings.explain_model, settings.aws_region)
-    app.state.chat = BedrockChat(settings.agent_model, settings.aws_region)
+    if settings.e2e_fakes:
+        app.state.explainer, app.state.chat = E2eExplainer(), E2eChat()
+    else:
+        app.state.explainer = BedrockExplainer(settings.explain_model, settings.aws_region)
+        app.state.chat = BedrockChat(settings.agent_model, settings.aws_region)
     app.state.tracer = make_tracer(
         settings.langfuse_public_key,
         settings.langfuse_secret_key,
