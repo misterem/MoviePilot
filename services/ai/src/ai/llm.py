@@ -76,15 +76,102 @@ class BedrockExplainer:
     def _get_client(self) -> AnthropicBedrockMantle:
         """Made on first use, so the service starts without AWS credentials (CI, tests)."""
         if self._client is None:
-            # Compose passes empty values when .env leaves them out. An empty bearer token or
-            # profile would be taken as set.
-            for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE"):
-                if not os.environ.get(name):
-                    os.environ.pop(name, None)
-            self._client = AnthropicBedrockMantle(
-                aws_region=self._region,
-                timeout=TIMEOUT_SECONDS,
-                max_retries=MAX_RETRIES,
-                open_telemetry=OPEN_TELEMETRY,
-            )
+            self._client = bedrock_client(self._region)
         return self._client
+
+
+def bedrock_client(region: str) -> AnthropicBedrockMantle:
+    """One set-up for every Claude call: the Bedrock API key or the AWS credential chain, no
+    retries, and the SDK's OpenTelemetry tracing (see OPEN_TELEMETRY)."""
+    # Compose passes empty values when .env leaves them out. An empty bearer token or profile
+    # would be taken as set.
+    for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE"):
+        if not os.environ.get(name):
+            os.environ.pop(name, None)
+    return AnthropicBedrockMantle(
+        aws_region=region,
+        timeout=TIMEOUT_SECONDS,
+        max_retries=MAX_RETRIES,
+        open_telemetry=OPEN_TELEMETRY,
+    )
+
+
+class ChatUnavailable(Exception):
+    """Like ExplanationUnavailable, for the agent: Bedrock failed or gave nothing usable."""
+
+
+class ChatTimeout(ChatUnavailable):
+    """Bedrock did not answer within the time given."""
+
+
+@dataclass
+class Reply:
+    """Claude's answer as plain data: `content` holds {"type": "text", "text"} and
+    {"type": "tool_use", "id", "name", "input"} blocks, as the Messages API sends them."""
+
+    content: list[dict]
+    stop_reason: str | None
+
+
+class Chat(Protocol):
+    model: str
+
+    def create(
+        self,
+        system: str,
+        messages: list[dict],
+        tools: list[dict],
+        tool_choice: dict,
+        timeout: float,
+    ) -> Reply: ...
+
+
+class BedrockChat:
+    """Claude with tools, for the agent. One try per call, within `timeout` seconds."""
+
+    def __init__(self, model: str, region: str, max_tokens: int = 1024):
+        self.model = model
+        self._region = region
+        self._max_tokens = max_tokens
+        self._client: AnthropicBedrockMantle | None = None
+
+    def create(
+        self,
+        system: str,
+        messages: list[dict],
+        tools: list[dict],
+        tool_choice: dict,
+        timeout: float,
+    ) -> Reply:
+        if self._client is None:
+            self._client = bedrock_client(self._region)
+        try:
+            message = self._client.messages.create(
+                model=self.model,
+                max_tokens=self._max_tokens,
+                system=system,
+                messages=messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                timeout=timeout,
+            )
+        except anthropic.APITimeoutError:
+            logger.warning("Bedrock call timed out after %.1f s", timeout)
+            raise ChatTimeout("APITimeoutError") from None
+        except anthropic.APIError as error:
+            logger.warning("Bedrock call failed: %s", type(error).__name__)
+            raise ChatUnavailable(type(error).__name__) from None
+        except Exception as error:  # Missing credentials, for example.
+            logger.warning("Bedrock client failed: %s", type(error).__name__)
+            raise ChatUnavailable(type(error).__name__) from None
+        if message.stop_reason == "refusal":
+            raise ChatUnavailable("refusal")
+        content = []
+        for block in message.content:
+            if block.type == "text":
+                content.append({"type": "text", "text": block.text})
+            elif block.type == "tool_use":
+                content.append(
+                    {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
+                )
+        return Reply(content=content, stop_reason=message.stop_reason)

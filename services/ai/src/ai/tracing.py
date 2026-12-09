@@ -20,8 +20,11 @@ class Observation(Protocol):
 
 
 class Tracer(Protocol):
-    def trace(self, name: str, user_id: int, input: Any) -> AbstractContextManager[Observation]:
-        """The request's root: Langfuse shows it as the trace, with the user."""
+    def trace(
+        self, name: str, user_id: int, input: Any, *, as_type: str = "span"
+    ) -> AbstractContextManager[Observation]:
+        """The request's root: Langfuse shows it as the trace, with the user. `as_type="agent"`
+        for the agent."""
 
     def span(
         self, name: str, *, as_type: str = "span", **fields: Any
@@ -35,7 +38,7 @@ class _Nothing:
 
 
 class NoTracer:
-    def trace(self, name: str, user_id: int, input: Any):
+    def trace(self, name: str, user_id: int, input: Any, *, as_type: str = "span"):
         return nullcontext(_Nothing())
 
     def span(self, name: str, *, as_type: str = "span", **fields: Any):
@@ -49,9 +52,13 @@ class LangfuseTracer:
         )
 
     @contextmanager
-    def trace(self, name: str, user_id: int, input: Any) -> Iterator[Observation]:
+    def trace(
+        self, name: str, user_id: int, input: Any, *, as_type: str = "span"
+    ) -> Iterator[Observation]:
         with (
-            self._client.start_as_current_observation(name=name, input=input) as root,
+            self._client.start_as_current_observation(
+                name=name, as_type=as_type, input=input
+            ) as root,
             propagate_attributes(user_id=str(user_id), trace_name=name),
         ):
             yield root
