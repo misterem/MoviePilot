@@ -1,0 +1,32 @@
+# Plan: mobile polish (roadmap feature 9, second PR)
+
+**Status:** approved 2026-12-09.
+
+**Why:** a friend used the site on a phone. Four complaints: on Rate the buttons are off-screen, so every answer needs a scroll; "Want to watch" is unclear (where does it go, how is it different from "Haven't seen"); nobody finds the profile behind their name; the Ask box hides the start of a long request.
+
+**Out:** new features, API changes (the API already says `watchlist`), desktop redesign.
+
+**Branch:** `feat/mobile-polish`, from `main` after PR #18 is merged (it touches the same UI files).
+
+## Changes
+
+| # | Problem | Fix (agreed) |
+|---|---|---|
+| 1 | Rate on a phone: poster, title and plot fill the screen; stars and buttons are below | On phones (≤ 640 px), the stars, Haven't seen and Add to watchlist sit in a bar fixed to the bottom of the screen (with the iPhone's safe-area inset), and the page gets bottom padding so nothing hides behind it. The poster gets smaller, beside the title. The next movie starts at the top of the page. Desktop unchanged |
+| 2 | "Want to watch" is unclear | Renamed everywhere in the UI (movie page, Rate, For you top pick, Ask picks): **Add to watchlist**, and **On your watchlist ✓** once added (still a toggle). My movies: the section is **Watchlist**. On Rate, one quiet line under the buttons: "Haven't seen: skip it. Watchlist: skip it and save it for later." Spec text follows |
+| 3 | The profile is hidden behind the user's name | The four main links stay visible. The name and Sign out become one account button (initial in a circle; the name too on wider screens) that opens a small menu: **My movies**, "ratings and watchlist", and **Sign out**. A plain disclosure (button + list), keyboard friendly; closes on Escape, a click outside, or moving to another page |
+| 4 | The Ask box is one line, so a long request scrolls out of sight | A text box that grows with the request, up to about 4 lines, then scrolls. Enter sends (`enterKeyHint="send"`); line breaks are not kept (200 characters max) |
+
+Colours: no new ones; the account initial uses the existing neutral tokens (yellow stays for personal match and stars, lilac for AI).
+
+## Tests
+- Vitest first: the new labels and the toggle state; the account menu opens, links to My movies, signs out, closes on Escape; Enter in the Ask box sends and the box grows (height follows the content).
+- Playwright main flow still passes (its selectors do not use the old labels). It adds one check on a phone-sized page: on Rate, the stars and both buttons are on screen without scrolling.
+- By hand at 375 px and desktop in the browser: Rate, a movie page, For you, Ask with a long request, the account menu.
+
+## Order of work
+1. Rename to watchlist (UI, tests, spec).
+2. Ask box.
+3. Account menu.
+4. Rate bar on phones, with the Playwright phone check.
+5. Check by hand on both sizes; PR; review in a fresh chat.
