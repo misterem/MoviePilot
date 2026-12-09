@@ -177,8 +177,12 @@ function RateCardShown({
   const [failed, setFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  // After an answer: the next movie starts at the top (on a phone the buttons are at the
+  // bottom), and the keyboard continues at its title.
   useLayoutEffect(() => {
-    if (focus) heading.current?.focus();
+    if (!focus) return;
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
   }, [focus]);
 
   async function answer(action: () => Promise<void>) {
@@ -211,32 +215,35 @@ function RateCardShown({
           <p className="quiet">{facts.filter(Boolean).join(", ") || MISSING}</p>
         </div>
         {movie.overview && <p className="movie-overview">{movie.overview}</p>}
-        <div>
-          <p className="rate-question">Seen it? Rate it.</p>
-          <Stars size="large" busy={busy} onChange={(n) => answer(() => rate(id, n))} />
+        {/* On a phone, a bar fixed to the bottom of the screen (CSS). */}
+        <div className="rate-actions">
+          <div>
+            <p className="rate-question">Seen it? Rate it.</p>
+            <Stars size="large" busy={busy} onChange={(n) => answer(() => rate(id, n))} />
+          </div>
+          <div className="movie-actions-row">
+            <button
+              type="button"
+              className="button"
+              aria-disabled={busy}
+              onClick={() => answer(() => answerNotSeen(id))}
+            >
+              Haven't seen it
+            </button>
+            <button
+              type="button"
+              className="button"
+              aria-disabled={busy}
+              onClick={() => answer(() => setWatchlist(id, true))}
+            >
+              Add to watchlist
+            </button>
+          </div>
+          <p className="quiet rate-hint">
+            Haven't seen: skip it. Watchlist: skip it and save it for later.
+          </p>
+          {failed && <p role="alert">That was not saved. Try again.</p>}
         </div>
-        <div className="movie-actions-row">
-          <button
-            type="button"
-            className="button"
-            aria-disabled={busy}
-            onClick={() => answer(() => answerNotSeen(id))}
-          >
-            Haven't seen it
-          </button>
-          <button
-            type="button"
-            className="button"
-            aria-disabled={busy}
-            onClick={() => answer(() => setWatchlist(id, true))}
-          >
-            Add to watchlist
-          </button>
-        </div>
-        <p className="quiet rate-hint">
-          Haven't seen: skip it. Watchlist: skip it and save it for later.
-        </p>
-        {failed && <p role="alert">That was not saved. Try again.</p>}
       </div>
     </article>
   );

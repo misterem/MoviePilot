@@ -70,7 +70,9 @@ function Ask({ userId }: { userId: number }) {
     const field = box.current;
     if (!field) return;
     field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
+    // scrollHeight leaves out the border, which the box's height includes.
+    const border = field.offsetHeight - field.clientHeight;
+    field.style.height = `${field.scrollHeight + border}px`;
   }, [request]);
   useEffect(() => () => controller.current?.abort(), []);
 

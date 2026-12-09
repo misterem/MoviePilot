@@ -273,9 +273,13 @@ test("rate skips answered movies and moves on after each answer", async () => {
   renderAt("/rate");
   expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
   expect(await screen.findByText("Her overview.")).toBeTruthy();
+  const scrolled = vi.fn();
+  vi.stubGlobal("scrollTo", scrolled);
   fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
   const moon = await screen.findByRole("heading", { name: "Moon" });
   expect(document.activeElement).toBe(moon);
+  // On a phone the answer buttons are at the bottom; the next movie starts at the top.
+  expect(scrolled).toHaveBeenCalledWith(0, 0);
   expect(sent("PUT", `${UR}/me/not-seen/2`)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "3 of 5 stars" }));
   expect(await screen.findByText("You have answered every movie in the catalog.")).toBeTruthy();
