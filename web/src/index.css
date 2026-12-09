@@ -855,3 +855,93 @@ h2 {
     width: min(240px, 100%);
   }
 }
+
+/* Ask: "What should I watch?" */
+.ask-form {
+  margin-top: 1.25rem;
+}
+
+.ask-form .search-field {
+  min-height: 3.5rem;
+}
+
+.ask-button {
+  min-height: 3.5rem;
+  background: var(--text);
+  color: var(--house);
+}
+
+.ask-button:hover {
+  border-color: var(--text);
+}
+
+.ask-summary {
+  margin: 0.875rem 0 0;
+}
+
+.ask-picks {
+  display: grid;
+  gap: 1.75rem;
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.75rem;
+}
+
+.ask-pick .poster {
+  flex: none;
+  width: 140px;
+}
+
+.ask-pick-loading .poster {
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.ask-pick-loading .why-loading {
+  flex: 1 1 20rem;
+}
+
+.ask-pick-text {
+  display: flex;
+  flex: 1 1 26rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.ask-pick-text p {
+  margin: 0;
+}
+
+.ask-pick-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+
+.ask-pick-title {
+  margin: 0;
+  font: 800 2.5rem/1 var(--title-font);
+  overflow-wrap: anywhere;
+}
+
+.ask-pick-title a {
+  text-decoration: none;
+}
+
+.ask-pick-title a:hover {
+  color: var(--bulb);
+}
+
+.ask-pick-reason {
+  max-width: 64ch;
+}

@@ -17,17 +17,21 @@ export async function getJson<T>(path: string, signal: AbortSignal): Promise<T> 
   return (await response.json()) as T;
 }
 
-/** Sends a change. Resolves with the JSON answer, or undefined for 204 No Content. */
+/** Sends a change. Resolves with the JSON answer, or undefined for 204 No Content. Gives up
+ * after `timeout` ms, or when `signal` aborts. */
 export async function sendJson<T = undefined>(
   method: "POST" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+  { timeout = 10_000, signal }: { timeout?: number; signal?: AbortSignal } = {},
 ): Promise<T> {
   const response = await fetch(path, {
     method,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+      : AbortSignal.timeout(timeout),
   });
   if (!response.ok) throw new ApiError(response.status);
   return (response.status === 204 ? undefined : await response.json()) as T;
