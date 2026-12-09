@@ -69,3 +69,8 @@ A new `docs/demo.md` (tracked; no site address in it, it says "the site"):
 5. Spec pass; `docs/demo.md`; roadmap status.
 6. Signed-in audit with you on the local stack; fix what it finds (or a second PR if it is a lot).
 7. PR. After merge (or before, as you prefer): rehearsal on the deployed site together.
+
+## After review (fresh chat)
+- `scripts/e2e.sh` cleaned up from inside `e2e/` with relative paths, so it exited 1 after the tests passed (CI red, deploys would be blocked); now absolute paths. Checked by a full run without `KEEP`: exit 0, nothing left running.
+- The CI job has a 30-minute limit and keeps the stack's logs (`e2e/compose.log`) with Playwright's report when it fails.
+- ai refuses `E2E_FAKES` when `LANGFUSE_ENVIRONMENT` is `production`, like users-ratings does with secure cookies.
