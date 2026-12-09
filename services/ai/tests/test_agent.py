@@ -3,6 +3,7 @@ model asks for and checks what the tools did with it: which services were called
 filters, and what the model was given back."""
 
 import json
+import time
 from itertools import count
 
 import pytest
@@ -153,6 +154,10 @@ def test_like_arrival_but_lighter_under_two_hours(as_user, chat, catalog, recomm
     assert trace["input"] == {"request": ARRIVAL_LIGHTER}
     assert [p["title"] for p in trace["output"]["picks"]][0] == "Galaxy Quest"
     tools = [o["name"] for o in tracer.observations if o["type"] == "tool"]
+    # Each tool call is inside the trace, though it ran in its own thread.
+    assert {o["parent"] for o in tracer.observations if o["type"] == "tool"} == {
+        "what-should-i-watch"
+    }
     assert tools == [
         "search_movies",
         "get_taste_profile",
@@ -221,17 +226,76 @@ def test_no_movie_passes_the_filters(as_user, chat, catalog, recommender):
     assert recommended["content"]["movies"] == []
 
 
-def test_a_tool_that_fails_is_reported_to_the_model(as_user, chat, recommender):
+def test_when_the_tools_services_fail_it_is_no_answer_not_nothing_fits(
+    as_user, chat, recommender, tracer
+):
     recommender.down = True
     chat.script = [
         constraints("something good"),
         [tool_use("get_recommendations"), tool_use("explain_match", tmdb_id=GALAXY_QUEST)],
         answer(),
     ]
-    assert ask(as_user(DANA), "something good").status_code == 200
+    assert_problem(ask(as_user(DANA), "something good"), 503, "agent_unavailable")
+    # The model was told, and could have gone on without them.
     results = tool_results(chat.calls[2])
     assert results["get_recommendations"][0]["is_error"] is True
     assert "recommender" in results["get_recommendations"][0]["content"]["error"]
+    [trace] = tracer.named("what-should-i-watch")
+    assert trace["level"] == "ERROR"
+
+
+def test_without_an_answer_in_time_the_best_matches_found_are_given(as_user, chat, tracer):
+    chat.script = [
+        constraints("something good"),
+        [tool_use("get_recommendations")],
+        ChatTimeout("APITimeoutError"),
+    ]
+    response = ask(as_user(DANA), "something good")
+    assert response.status_code == 200, response.text
+    picks = response.json()["picks"]
+    assert [p["tmdb_id"] for p in picks] == [GALAXY_QUEST, PALM_SPRINGS, SAFETY]
+    assert all(p["reason"] == agent_graph.FALLBACK_REASON for p in picks)
+    [trace] = tracer.named("what-should-i-watch")
+    assert trace["level"] == "WARNING"
+    assert trace["metadata"]["fallback"] is True
+
+
+def test_an_answer_of_only_made_up_movies_gives_the_best_matches(as_user, chat):
+    chat.script = [
+        constraints("something good"),
+        [tool_use("get_recommendations")],
+        answer((INTERSTELLAR, "Never recommended.")),
+    ]
+    picks = ask(as_user(DANA), "something good").json()["picks"]
+    assert [p["tmdb_id"] for p in picks] == [GALAXY_QUEST, PALM_SPRINGS, SAFETY]
+
+
+def test_tools_stop_waiting_to_leave_time_for_the_answer(as_user, chat, catalog, monkeypatch):
+    # The tools get at most half a second here.
+    monkeypatch.setattr(agent_graph, "ANSWER_RESERVE", agent_graph.BUDGET_SECONDS - 0.5)
+    catalog.delay = 1.5
+    chat.script = [
+        constraints("something good"),
+        [tool_use("get_recommendations")],
+        answer(),
+    ]
+    started = time.monotonic()
+    assert_problem(ask(as_user(DANA), "something good"), 503, "agent_unavailable")
+    assert time.monotonic() - started < 1.4
+    [result] = tool_results(chat.calls[2])["get_recommendations"]
+    assert result["is_error"] is True
+    assert "Timed out" in result["content"]["error"]
+
+
+def test_at_most_eight_tool_calls_run_in_one_turn(as_user, chat):
+    chat.script = [
+        constraints("something good"),
+        [tool_use("search_movies", query=f"movie {n}") for n in range(10)],
+        answer(),
+    ]
+    ask(as_user(DANA), "something good")
+    searches = tool_results(chat.calls[2])["search_movies"]
+    assert [s["is_error"] for s in searches] == [False] * 8 + [True] * 2
 
 
 def test_bad_tool_input_is_reported_to_the_model(as_user, chat):
@@ -244,6 +308,49 @@ def test_bad_tool_input_is_reported_to_the_model(as_user, chat):
     results = tool_results(chat.calls[2])
     assert results["get_recommendations"][0]["is_error"] is True
     assert results["no_such_tool"][0]["is_error"] is True
+
+
+def test_constraints_claude_gets_wrong_are_left_out_not_a_failure(as_user, chat, catalog):
+    chat.script = [
+        [
+            tool_use(
+                "set_constraints",
+                like_titles=["A", "B", "C", "D"],
+                genres=["Comedy", "Feel-good"],
+                min_year="the nineties",
+                max_runtime=120,
+            )
+        ],
+        [tool_use("get_recommendations", genres=["Comedy"], max_runtime=120)],
+        answer((GALAXY_QUEST, "Good.")),
+    ]
+    response = ask(as_user(DANA), "a feel-good comedy")
+    assert response.status_code == 200, response.text
+    # No summary given: the request itself is shown.
+    assert response.json()["summary"] == "a feel-good comedy"
+    agent = chat.calls[1]["system"]
+    assert '"genres": [\n  "Comedy"\n ]' in agent
+    assert '"like_titles": [\n  "A",\n  "B",\n  "C"\n ]' in agent
+    assert "min_year" not in agent
+
+
+def test_malformed_picks_are_left_out_and_the_rest_kept(as_user, chat):
+    chat.script = [
+        constraints("something good"),
+        [tool_use("get_recommendations")],
+        [
+            tool_use(
+                "answer",
+                picks=[
+                    {"tmdb_id": "Galaxy Quest", "reason": "Not an id."},
+                    {"tmdb_id": PALM_SPRINGS},
+                    *({"tmdb_id": SAFETY, "reason": f"Good {n}."} for n in range(9)),
+                ],
+            )
+        ],
+    ]
+    picks = ask(as_user(DANA), "something good").json()["picks"]
+    assert [(p["tmdb_id"], p["reason"]) for p in picks] == [(SAFETY, "Good 0.")]
 
 
 def test_the_last_turn_must_answer(as_user, chat, monkeypatch):

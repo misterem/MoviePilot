@@ -3,6 +3,7 @@ import json
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -236,8 +237,13 @@ class FakeObservation:
         self.record.update(fields)
 
 
+_current: ContextVar[str | None] = ContextVar("current_observation", default=None)
+
+
 class FakeTracer:
-    """Records every observation as a dict: name, type, the fields given and updated."""
+    """Records every observation as a dict: name, type, the fields given and updated, and
+    `parent`, the observation it was made in. Like Langfuse's, the current one is a context
+    variable, so a thread sees it only if it runs in a copy of the context."""
 
     def __init__(self):
         self.observations: list[dict] = []
@@ -246,14 +252,24 @@ class FakeTracer:
     def trace(self, name: str, user_id: int, input: Any, *, as_type: str = "span"):
         record = {"name": name, "type": "trace", "as_type": as_type, "user_id": user_id}
         record["input"] = input
-        self.observations.append(record)
-        yield FakeObservation(record)
+        with self._current(record):
+            yield FakeObservation(record)
 
     @contextmanager
     def span(self, name: str, *, as_type: str = "span", **fields: Any):
         record = {"name": name, "type": as_type} | fields
+        with self._current(record):
+            yield FakeObservation(record)
+
+    @contextmanager
+    def _current(self, record: dict):
+        record["parent"] = _current.get()
         self.observations.append(record)
-        yield FakeObservation(record)
+        token = _current.set(record["name"])
+        try:
+            yield
+        finally:
+            _current.reset(token)
 
     def named(self, name: str) -> list[dict]:
         return [o for o in self.observations if o["name"] == name]

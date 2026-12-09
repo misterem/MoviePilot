@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from moviepilot_common import ProblemError, sessions
 
 from . import agent_graph
-from .agent_graph import AgentTimeout, Context, OffTopic
+from .agent_graph import AgentTimeout, Context, OffTopic, ToolsFailed
 from .agent_tools import Tools
 from .llm import ChatUnavailable
 from .models import AgentUsage
@@ -71,6 +71,8 @@ def ask(
     token: Annotated[str | None, Depends(session_cookie)],
 ) -> AskOut:
     """Picks for a request in plain words, e.g. "like Arrival but lighter, under 2 h"."""
+    # The time limit covers the whole request, loading the user's ratings too.
+    started = time.monotonic()
     state = request.app.state
     user_id = sessions.read(token, state.settings.jwt_secret) if token else None
     if user_id is None:
@@ -107,9 +109,8 @@ def ask(
         chat=state.chat,
         tools=tools,
         tracer=state.tracer,
-        deadline=time.monotonic() + agent_graph.BUDGET_SECONDS,
+        deadline=started + agent_graph.BUDGET_SECONDS,
     )
-    started = time.monotonic()
     with state.tracer.trace(
         TRACE_NAME, user_id, {"request": body.request}, as_type="agent"
     ) as trace:
@@ -124,6 +125,16 @@ def ask(
         except ChatUnavailable as error:
             trace.update(level="ERROR", status_message=f"Bedrock: {error}", metadata=metadata)
             raise ProblemError(503, "agent_unavailable", "No answer right now") from None
+        except ToolsFailed:
+            trace.update(
+                level="ERROR", status_message="the tools' services failed", metadata=metadata
+            )
+            raise ProblemError(
+                503,
+                "agent_unavailable",
+                "No answer right now",
+                "The movies could not be looked up. Try again in a moment.",
+            ) from None
         except OffTopic:
             trace.update(level="WARNING", status_message="not about movies", metadata=metadata)
             raise ProblemError(
@@ -137,11 +148,14 @@ def ask(
             picks=result["picks"],
             method=tools.method_used,
         )
+        if result.get("fallback"):
+            trace.update(level="WARNING", status_message="no answer in time: best matches given")
         trace.update(
             output=out.model_dump(include={"summary": True, "picks": {"__all__": {"title"}}}),
             metadata=metadata
             | {
                 "turns": result.get("turns"),
+                "fallback": result.get("fallback", False),
                 "seconds": round(time.monotonic() - started, 2),
                 "dropped_picks": len(result.get("answer", [])) - len(out.picks),
             },

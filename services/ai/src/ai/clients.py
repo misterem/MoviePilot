@@ -60,6 +60,9 @@ class RecommenderClient:
     @staticmethod
     def _items(response: httpx2.Response) -> list[dict]:
         problem = _problem(response)
+        if response.status_code == 422:
+            # The agent sent something the recommender does not take, e.g. too many ids.
+            raise ProblemError(422, "invalid_request", "The recommender refused this input")
         if response.status_code in PASSED_ON and problem.get("type", "").endswith(
             PASSED_ON[response.status_code]
         ):
@@ -96,19 +99,19 @@ class CatalogClient:
     def search(self, query: str, limit: int = 5) -> list[dict]:
         """Movies whose title matches, most voted first: [{tmdb_id, title, year, ...}]."""
         response = self._get("/movies", params={"query": query, "page_size": limit})
-        return self._json(response)["items"]
+        return self._field(response, "items")
 
     def summaries(self, ids: list[int]) -> dict[int, dict]:
         """{tmdb_id: {title, year, poster_path, ...}} in one call, for at most 100 movies."""
         if not ids:
             return {}
         response = self._get("/movies", params={"ids": ids, "page_size": len(ids)})
-        return {movie["tmdb_id"]: movie for movie in self._json(response)["items"]}
+        return {movie["tmdb_id"]: movie for movie in self._field(response, "items")}
 
     def ids(self, **filters) -> list[int]:
         """Every movie id that passes the filters (see catalog's GET /movies/ids)."""
         params = {name: value for name, value in filters.items() if value not in (None, [])}
-        return self._json(self._get("/movies/ids", params=params))["ids"]
+        return self._field(self._get("/movies/ids", params=params), "ids")
 
     def _movie_or_none(self, tmdb_id: int) -> dict | None:
         try:
@@ -124,6 +127,14 @@ class CatalogClient:
         except httpx2.HTTPError as error:
             logger.warning("catalog failed: %s", type(error).__name__)
             raise _unavailable("catalog") from None
+
+    def _field(self, response: httpx2.Response, name: str) -> list:
+        """One list field of the JSON answer; anything else is the catalog answering badly."""
+        value = self._json(response).get(name)
+        if not isinstance(value, list):
+            logger.warning("catalog answered without %s", name)
+            raise _unavailable("catalog")
+        return value
 
     def _json(self, response: httpx2.Response) -> dict:
         try:

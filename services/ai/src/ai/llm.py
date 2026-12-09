@@ -164,8 +164,9 @@ class BedrockChat:
         except Exception as error:  # Missing credentials, for example.
             logger.warning("Bedrock client failed: %s", type(error).__name__)
             raise ChatUnavailable(type(error).__name__) from None
-        if message.stop_reason == "refusal":
-            raise ChatUnavailable("refusal")
+        if message.stop_reason in ("refusal", "max_tokens"):
+            # Cut off, a tool call's input may be incomplete: no answer rather than a wrong one.
+            raise ChatUnavailable(f"stop reason {message.stop_reason}")
         content = []
         for block in message.content:
             if block.type == "text":
