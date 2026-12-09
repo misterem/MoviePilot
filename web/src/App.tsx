@@ -8,6 +8,7 @@ import { RatePage } from "./account/RatePage";
 import { AskPage } from "./ask/AskPage";
 import { BrowsePage } from "./movies/BrowsePage";
 import { MoviePage } from "./movies/MoviePage";
+import { Sparkle } from "./Sparkle";
 import { StatusPage } from "./StatusPage";
 
 export function App() {
@@ -29,7 +30,10 @@ export function App() {
               For you
             </NavLink>
             <NavLink to="/browse">Browse</NavLink>
-            <NavLink to="/ask">Ask</NavLink>
+            <NavLink to="/ask" className="nav-ai">
+              <Sparkle className="nav-sparkle" />
+              Ask AI
+            </NavLink>
             <NavLink to="/rate">Rate</NavLink>
           </nav>
           <AccountMenu />

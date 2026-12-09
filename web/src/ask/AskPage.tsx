@@ -9,6 +9,7 @@ import { runtime } from "../movies/format";
 import { Poster } from "../movies/Poster";
 import { MatchTicket } from "../recommendations/Match";
 import { useMatchMethod } from "../recommendations/method";
+import { Sparkle } from "../Sparkle";
 import { usePageTitle } from "../usePageTitle";
 import { forgetLastAsk, LAST_ASK } from "./lastAsk";
 import type { AskResult, Pick } from "./types";
@@ -91,6 +92,9 @@ function Ask({ userId }: { userId: number }) {
   const asking = state.kind === "asking";
   return (
     <>
+      <p className="quiet ask-intro">
+        Ask in your own words. AI picks from movies you haven't rated, based on your ratings.
+      </p>
       <form className="search-row ask-form" onSubmit={ask}>
         <input
           className="field search-field"
@@ -101,6 +105,7 @@ function Ask({ userId }: { userId: number }) {
           onChange={(event) => setRequest(event.target.value)}
         />
         <button type="submit" className="button ask-button" aria-disabled={asking}>
+          <Sparkle className="ask-sparkle" />
           {asking ? "Asking…" : "Ask"}
         </button>
       </form>
@@ -201,7 +206,13 @@ function AskPick({ pick }: { pick: Pick }) {
           </h2>
           {facts && <span className="quiet">{facts}</span>}
         </div>
-        <p className="ask-pick-reason">{pick.reason}</p>
+        <div className="ask-why">
+          <h3 className="ask-why-title">
+            <Sparkle />
+            Why it's for you
+          </h3>
+          <p className="ask-pick-reason">{pick.reason}</p>
+        </div>
         <div className="movie-actions-row">
           <button
             type="button"

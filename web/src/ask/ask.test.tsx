@@ -114,7 +114,9 @@ test("a request is answered with picks, each with its match and reason", async (
   );
   expect(within(first).getByRole("img", { name: "91% match" })).toBeTruthy();
   expect(within(first).getByText("1999, 1 h 42 min")).toBeTruthy();
-  expect(within(first).getByText(/You gave Arrival 5 stars/)).toBeTruthy();
+  // The reason is labelled as one, so it is not taken for the movie's description.
+  const why = within(first).getByRole("heading", { name: "Why it's for you" });
+  expect(why.nextElementSibling?.textContent).toContain("You gave Arrival 5 stars");
   expect(within(second).getByRole("link", { name: "Palm Springs" })).toBeTruthy();
 });
 

@@ -6,6 +6,8 @@
   --text: #f3ecf6;
   --quiet: #b9a6c4;
   --bulb: #ffc857;
+  /* What AI writes or does for the user: the sparkle, and the "why" headings. */
+  --ai: #c9b3ff;
   --body-font: "Sofia Sans Variable", system-ui, sans-serif;
   --title-font: "Sofia Sans Extra Condensed Variable", "Arial Narrow", sans-serif;
   --radius: 6px;
@@ -746,12 +748,13 @@ h2 {
   z-index: 1;
 }
 
-/* "Why you'll like it": plain text, not yellow; it explains, it is not a score. */
+/* "Why you'll like it": lilac (--ai), not yellow; AI wrote it, it is not a score. */
 .why-title {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   margin: 0;
+  color: var(--ai);
   font-size: 1.125rem;
   font-weight: 700;
 }
@@ -944,4 +947,56 @@ h2 {
 
 .ask-pick-reason {
   max-width: 64ch;
+}
+
+/* AI marks: the Ask link, the Ask button and each pick's reason. */
+.nav-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nav-sparkle {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: var(--ai);
+}
+
+.ask-intro {
+  margin: -0.5rem 0 0;
+}
+
+.ask-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ask-sparkle {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: #5b3f8a;
+}
+
+.ask-button[aria-disabled="true"] .ask-sparkle {
+  animation: why-pulse 1.4s ease-in-out infinite;
+}
+
+.ask-why-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.15rem;
+  color: var(--ai);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-button[aria-disabled="true"] .ask-sparkle {
+    animation: none;
+  }
 }

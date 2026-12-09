@@ -23,14 +23,14 @@ test("every page has the main navigation", () => {
   renderAt("/");
   const nav = screen.getByRole("navigation");
   const links = within(nav).getAllByRole("link");
-  expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask", "Rate"]);
+  expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask AI", "Rate"]);
 });
 
 test("moving to another page works when scrollTo returns a promise, as in newer browsers", async () => {
   vi.stubGlobal("scrollTo", () => Promise.resolve());
   vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 503 })));
   renderAt("/nope");
-  fireEvent.click(screen.getByRole("link", { name: "Ask" }));
+  fireEvent.click(screen.getByRole("link", { name: "Ask AI" }));
   expect(await screen.findByRole("heading", { name: "What should I watch?" })).toBeTruthy();
   fireEvent.click(screen.getByRole("link", { name: "Status" }));
   expect(await screen.findByRole("heading", { name: "Status" })).toBeTruthy();

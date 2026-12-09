@@ -36,3 +36,9 @@
 - Claude's constraints and picks are checked leniently (bad values left out); a `max_tokens` stop is no answer.
 - The last answer is kept per user and forgotten on sign-out.
 - Nits: unexpected tool errors are reported to Claude instead of a 500; a recommender 422 is reported as refused input; at most 8 tool calls a turn; one prompt line clarified; no double period after "Looking for"; the tests check tool spans sit inside the trace.
+
+## AI styling (after trying it)
+- One mark for what AI does for the user: the sparkle, in lilac (`--ai`; yellow stays for match % and stars).
+- The menu says "Ask AI" with the sparkle; the Ask button has one, which pulses while asking (not with reduced motion).
+- Each pick's reason sits under a "Why it's for you" heading, so it is not taken for the movie's description. A line above the form says the AI picks from unrated movies based on your ratings.
+- "Why you'll like it" on For you and movie pages is lilac too, so the mark means the same everywhere.
