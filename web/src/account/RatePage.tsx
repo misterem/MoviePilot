@@ -26,24 +26,78 @@ export function RatePage() {
   );
 }
 
+/** An answer given on this visit to Rate, so it can be undone. */
+type Answered = { tmdbId: number; title: string; kind: "rating" | "notSeen" | "watchlist" };
+
 function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
+  const { removeRating, removeNotSeen, setWatchlist } = useAccount();
   const answered = new Set([
     ...answers.ratings.map((r) => r.tmdb_id),
     ...answers.notSeen,
     ...answers.watchlist,
   ]);
-  const { tmdbId, failed, finished, retry } = useNextMovie(userId, answered);
+  const next = useNextMovie(userId, answered);
   // After the first answer, the keyboard continues at the next movie's title.
   const [answeredHere, setAnsweredHere] = useState(false);
+  // Undo goes back through this visit's answers, newest first, showing each movie again.
+  const [history, setHistory] = useState<Answered[]>([]);
+  const [again, setAgain] = useState<number>();
+  // One answer or undo at a time, so the history stays in step with what was saved.
+  const [saving, setSaving] = useState(false);
+  const [undoFailed, setUndoFailed] = useState(false);
+  const tmdbId = again ?? next.tmdbId;
+  const { failed, finished, retry } = next;
+  const last = history.at(-1);
+
+  function onAnswered(answer: Answered) {
+    setHistory((done) => [...done, answer]);
+    setAgain(undefined);
+    setUndoFailed(false);
+    setAnsweredHere(true);
+  }
+
+  async function undo() {
+    if (!last || saving) return;
+    setSaving(true);
+    setUndoFailed(false);
+    try {
+      if (last.kind === "rating") await removeRating(last.tmdbId);
+      else if (last.kind === "notSeen") await removeNotSeen(last.tmdbId);
+      else await setWatchlist(last.tmdbId, false);
+      setHistory((done) => done.filter((answer) => answer !== last));
+      setAgain(last.tmdbId);
+      setAnsweredHere(true);
+    } catch {
+      setUndoFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <>
+      {last && (
+        <div className="rate-undo">
+          <button
+            type="button"
+            className="link-button"
+            aria-label={`Undo your answer for ${last.title}`}
+            aria-disabled={saving}
+            onClick={undo}
+          >
+            ↶ Undo
+          </button>
+          {undoFailed && <span role="alert">That was not undone. Try again.</span>}
+        </div>
+      )}
       {tmdbId !== undefined && (
         <RateCard
           key={tmdbId}
           tmdbId={tmdbId}
           focus={answeredHere}
-          onAnswered={() => setAnsweredHere(true)}
+          saving={saving}
+          setSaving={setSaving}
+          onAnswered={onAnswered}
         />
       )}
       {tmdbId === undefined && failed && (
@@ -139,15 +193,15 @@ function usePopularMovie(answered: Set<number>, enabled: boolean) {
   };
 }
 
-function RateCard({
-  tmdbId,
-  focus,
-  onAnswered,
-}: {
-  tmdbId: number;
+type CardProps = {
   focus: boolean;
-  onAnswered: () => void;
-}) {
+  /** Shared with Undo: true while an answer or an undo is being saved. */
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
+  onAnswered: (answer: Answered) => void;
+};
+
+function RateCard({ tmdbId, ...props }: CardProps & { tmdbId: number }) {
   const { data: movie, error, retry } = useApi<MovieDetail>(`/api/catalog/movies/${tmdbId}`);
   if (error) {
     return (
@@ -160,37 +214,40 @@ function RateCard({
     );
   }
   if (!movie) return <p role="status">Loading…</p>;
-  return <RateCardShown movie={movie} focus={focus} onAnswered={onAnswered} />;
+  return <RateCardShown movie={movie} {...props} />;
 }
 
 function RateCardShown({
   movie,
   focus,
+  saving,
+  setSaving,
   onAnswered,
-}: {
-  movie: MovieDetail;
-  focus: boolean;
-  onAnswered: () => void;
-}) {
+}: CardProps & { movie: MovieDetail }) {
   const { rate, answerNotSeen, setWatchlist } = useAccount();
-  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  // After an answer: the next movie starts at the top (on a phone the buttons are at the
+  // bottom), and the keyboard continues at its title.
   useLayoutEffect(() => {
-    if (focus) heading.current?.focus();
+    if (!focus) return;
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
   }, [focus]);
 
-  async function answer(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
+  async function answer(kind: Answered["kind"], action: () => Promise<void>) {
+    if (saving) return;
+    setSaving(true);
     setFailed(false);
     try {
       await action();
-      onAnswered(); // This card goes away: the answers now include the movie.
+      // This card goes away: the answers now include the movie.
+      onAnswered({ tmdbId: movie.tmdb_id, title: movie.title, kind });
     } catch {
       setFailed(true);
-      setBusy(false);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -211,29 +268,35 @@ function RateCardShown({
           <p className="quiet">{facts.filter(Boolean).join(", ") || MISSING}</p>
         </div>
         {movie.overview && <p className="movie-overview">{movie.overview}</p>}
-        <div>
-          <p className="rate-question">Seen it? Rate it.</p>
-          <Stars size="large" busy={busy} onChange={(n) => answer(() => rate(id, n))} />
+        {/* On a phone, a bar fixed to the bottom of the screen (CSS). */}
+        <div className="rate-actions">
+          <div>
+            <p className="rate-question">Seen it? Rate it.</p>
+            <Stars size="large" busy={saving} onChange={(n) => answer("rating", () => rate(id, n))} />
+          </div>
+          <div className="movie-actions-row">
+            <button
+              type="button"
+              className="button"
+              aria-disabled={saving}
+              onClick={() => answer("notSeen", () => answerNotSeen(id))}
+            >
+              Haven't seen it
+            </button>
+            <button
+              type="button"
+              className="button"
+              aria-disabled={saving}
+              onClick={() => answer("watchlist", () => setWatchlist(id, true))}
+            >
+              Add to watchlist
+            </button>
+          </div>
+          <p className="quiet rate-hint">
+            Haven't seen: skip it. Watchlist: skip it and save it for later.
+          </p>
+          {failed && <p role="alert">That was not saved. Try again.</p>}
         </div>
-        <div className="movie-actions-row">
-          <button
-            type="button"
-            className="button"
-            aria-disabled={busy}
-            onClick={() => answer(() => answerNotSeen(id))}
-          >
-            Haven't seen it
-          </button>
-          <button
-            type="button"
-            className="button"
-            aria-disabled={busy}
-            onClick={() => answer(() => setWatchlist(id, true))}
-          >
-            Want to watch
-          </button>
-        </div>
-        {failed && <p role="alert">That was not saved. Try again.</p>}
       </div>
     </article>
   );

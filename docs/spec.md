@@ -14,10 +14,10 @@
 
 ## 3. User flow
 1. **Sign in with Google:** users-ratings verifies Google's ID token, creates the user on first login, and issues our own JWT in an HttpOnly cookie (7 days; sign-out deletes it). Every service gets the cookie on the one origin and can check the JWT with the shared `JWT_SECRET`.
-2. **Onboarding (adaptive):** start with a few well-known movies. After each answer, the next movies to rate come from the recommender, chosen using what you've answered so far (likely seen, and informative about your taste), not at random: among the 1,000 most popular movies not yet answered, each pick is well known but unlike the movies already answered or picked; once the user has a rating and the v2 model is loaded, the picks are instead the well-known movies v2 predicts they rate highest (see v2 below). Options per movie: 1–5 ★, "haven't seen", "want to watch". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
+2. **Onboarding (adaptive):** start with a few well-known movies. After each answer, the next movies to rate come from the recommender, chosen using what you've answered so far (likely seen, and informative about your taste), not at random: among the 1,000 most popular movies not yet answered, each pick is well known but unlike the movies already answered or picked; once the user has a rating and the v2 model is loaded, the picks are instead the well-known movies v2 predicts they rate highest (see v2 below). Options per movie: 1–5 ★, "haven't seen", "add to watchlist". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
 3. **For you:** ranked list with match %, IMDb/Metacritic scores; the top pick (and every movie page) says *Why you'll like it*. A toggle picks the method behind the list and its match %: "People like you" (v2, the default while its model is loaded), predicted rating or similarity. The browser remembers it, and the movie page follows it.
 4. **Movie page:** details + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
-5. **Ask:** "something like Arrival but lighter, under 2h" → agent → what it understood ("Looking for: …") and 3–5 picks, each with match %, a reason and Want to watch. Needs sign-in and 10 ratings.
+5. **Ask:** "something like Arrival but lighter, under 2h" → agent → what it understood ("Looking for: …") and 3–5 picks, each with match %, a reason and Add to watchlist. Needs sign-in and 10 ratings.
 
 ```mermaid
 sequenceDiagram
@@ -34,7 +34,7 @@ sequenceDiagram
   loop until 10 ratings (also the "rate more" feed later)
     W->>Rec: GET /recommendations/{user}/to-rate
     Rec-->>W: next movies to rate
-    U->>W: rate, haven't seen, or want to watch
+    U->>W: rate, haven't seen, or add to watchlist
     W->>R: PUT /me/ratings/{movie} (or /me/not-seen, /me/watchlist)
     R->>R: save rating
     R->>Rec: POST /profiles/{user}/recompute (all ratings)
@@ -227,7 +227,7 @@ flowchart TB
 | LLM | Bedrock stubbed with a fake; for fixed prompts, a scripted fake model's tool calls must reach the right services with the right filters, and the results must come back to it | pytest, a scripted fake with the Bedrock client's interface |
 | Contract | Responses match `contracts/openapi/*.json` | schemathesis |
 | Model quality | v1 vs v2 on a MovieLens holdout (RMSE, precision@10); v2 saved only if it wins. CI trains on a small fixture | train job |
-| UI | Components; the main flow end to end (sign in, rate 10, For you, movie page, Why you'll like it, Ask) and the same with ai down, on a test stack (`compose.e2e.yaml`: its own database and port, 60 made-up movies, fake Google sign-in, Claude and embeddings switched on by `E2E_FAKES`, which users-ratings refuses with secure cookies) | Vitest, Playwright (`scripts/e2e.sh`) |
+| UI | Components; the main flow end to end (sign in, rate 10, For you, movie page, Why you'll like it, Ask) the same with ai down, and Rate's buttons on screen on a phone, on a test stack (`compose.e2e.yaml`: its own database and port, 60 made-up movies, fake Google sign-in, Claude and embeddings switched on by `E2E_FAKES`, which users-ratings refuses with secure cookies) | Vitest, Playwright (`scripts/e2e.sh`) |
 
 CI (GitHub Actions, every PR): ruff + tests for every service + UI lint, tests and build; the end-to-end test; shellcheck, cfn-lint and the Caddyfile. CD on merge to `main`: the same checks → ARM images → ECR → deploy to EC2 (see section 7).
 

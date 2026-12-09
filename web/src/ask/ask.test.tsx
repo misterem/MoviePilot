@@ -99,6 +99,20 @@ function asked() {
   return requests.filter((r) => r.method === "POST" && r.path === ASK);
 }
 
+test("the box grows with a long request, Enter sends it, and line breaks become spaces", async () => {
+  renderAsk();
+  const box = await screen.findByRole("textbox", { name: "Ask for a movie" });
+  expect(box.tagName).toBe("TEXTAREA");
+  expect(box.getAttribute("enterkeyhint")).toBe("send");
+  // jsdom has no layout: the text's height is given, and the box takes it.
+  Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => 96 });
+  fireEvent.change(box, { target: { value: "a 90s\ncomedy" } });
+  expect((box as HTMLTextAreaElement).value).toBe("a 90s comedy");
+  expect(box.style.height).toBe("96px");
+  fireEvent.keyDown(box, { key: "Enter" });
+  await vi.waitFor(() => expect(asked()).toHaveLength(1));
+});
+
 test("a request is answered with picks, each with its match and reason", async () => {
   renderAsk();
   await ask("Something like Arrival but lighter, under 2 h");
@@ -163,7 +177,7 @@ test("a pick can be saved for later", async () => {
   renderAsk();
   await ask("a 90s comedy");
   const [first] = await screen.findAllByRole("article");
-  fireEvent.click(within(first).getByRole("button", { name: "Want to watch" }));
+  fireEvent.click(within(first).getByRole("button", { name: "Add to watchlist" }));
   await vi.waitFor(() =>
     expect(requests.some((r) => r.method === "PUT" && r.path === `${UR}/me/watchlist/926`)).toBe(
       true,
@@ -201,7 +215,8 @@ test("another user does not see the last answer, and signing out forgets it", as
     session = false;
     return 204;
   };
-  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Account:/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByText(/Sign in and rate a few movies/);
   expect(sessionStorage.getItem("moviepilot.last-ask")).toBeNull();
   first.unmount();

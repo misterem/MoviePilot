@@ -136,7 +136,7 @@ test("signing in with Google sends the ID token and shows who is signed in", asy
   fireEvent.click(
     await screen.findAllByRole("button", { name: "Sign in with Google" }).then((b) => b[0]),
   );
-  expect(await screen.findByRole("link", { name: /signed in as Dana/ })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Account: Dana" })).toBeTruthy();
   expect(sent("POST", `${UR}/auth/google`)[0].body).toEqual({ credential: "google-id-token" });
   expect(await screen.findByText("0 of 10 rated")).toBeTruthy();
 });
@@ -163,9 +163,39 @@ test("without a Google client, sign-in is shown as unavailable", async () => {
   expect(await screen.findByText("Sign-in is unavailable")).toBeTruthy();
 });
 
+test("the account menu leads to my movies and closes on Escape or a click outside", async () => {
+  renderAt("/browse");
+  const account = await screen.findByRole("button", { name: "Account: Dana" });
+  expect(account.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+
+  fireEvent.click(account);
+  expect(account.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+  expect(document.activeElement).toBe(account);
+
+  fireEvent.click(account);
+  fireEvent.pointerDown(screen.getByRole("main"));
+  expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+
+  fireEvent.click(account);
+  const myMovies = screen.getByRole("link", { name: /My movies/ });
+  expect(myMovies.textContent).toContain("Ratings and watchlist");
+  fireEvent.click(myMovies);
+  expect(await screen.findByRole("heading", { name: "My movies" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+
+  // Already on My movies: the link does not change the page, but still closes the menu.
+  fireEvent.click(account);
+  fireEvent.click(screen.getByRole("link", { name: /My movies/ }));
+  expect(account.getAttribute("aria-expanded")).toBe("false");
+});
+
 test("signing out", async () => {
   renderAt("/browse");
-  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Account: Dana" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeTruthy();
   expect(sent("POST", `${UR}/auth/sign-out`)).toHaveLength(1);
 });
@@ -208,11 +238,11 @@ test("rate, change and remove a rating on the movie page", async () => {
 
 test("add to and remove from the watchlist on the movie page", async () => {
   renderAt("/movies/1");
-  const button = await screen.findByRole("button", { name: "Want to watch" });
-  fireEvent.click(button);
-  await vi.waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
-  fireEvent.click(button);
-  await vi.waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
+  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
+  const added = await screen.findByRole("button", { name: "On your watchlist, press to remove" });
+  expect(added.textContent).toContain("On your watchlist");
+  fireEvent.click(added);
+  expect(await screen.findByRole("button", { name: "Add to watchlist" })).toBeTruthy();
   expect(requests.filter((r) => r.path === `${UR}/me/watchlist/1`).map((r) => r.method)).toEqual([
     "PUT",
     "DELETE",
@@ -248,20 +278,88 @@ test("rate skips answered movies and moves on after each answer", async () => {
   renderAt("/rate");
   expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
   expect(await screen.findByText("Her overview.")).toBeTruthy();
+  const scrolled = vi.fn();
+  vi.stubGlobal("scrollTo", scrolled);
   fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
   const moon = await screen.findByRole("heading", { name: "Moon" });
   expect(document.activeElement).toBe(moon);
+  // On a phone the answer buttons are at the bottom; the next movie starts at the top.
+  expect(scrolled).toHaveBeenCalledWith(0, 0);
   expect(sent("PUT", `${UR}/me/not-seen/2`)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "3 of 5 stars" }));
   expect(await screen.findByText("You have answered every movie in the catalog.")).toBeTruthy();
   expect(screen.getByText("2 of 10 rated")).toBeTruthy();
 });
 
-test("want to watch on the rate page moves on too", async () => {
+test("undo takes back the answers of this visit one at a time, showing each movie again", async () => {
+  mine.ratings = [{ tmdb_id: 1, stars: 5, updated_at: "" }];
   renderAt("/rate");
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Want to watch" }).then((button) => button),
-  );
+  await screen.findByRole("heading", { name: "Her" });
+  expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "4 of 5 stars" }));
+  await screen.findByRole("heading", { name: "Moon" });
+  fireEvent.click(screen.getByRole("button", { name: "Add to watchlist" }));
+  await screen.findByText("You have answered every movie in the catalog.");
+  // The recommender would suggest something else now: undo still brings back the movie.
+  answers[`GET ${REC}/to-rate`] = { items: [] };
+
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Moon" }));
+  const moon = await screen.findByRole("heading", { name: "Moon" });
+  expect(document.activeElement).toBe(moon);
+  expect(sent("DELETE", `${UR}/me/watchlist/3`)).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Her" }));
+  expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
+  expect(sent("DELETE", `${UR}/me/ratings/2`)).toHaveLength(1);
+  // Ratings from before this visit are not undone here.
+  expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+});
+
+test("while an undo is saving, the movie shown cannot be answered, and the reverse", async () => {
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Arrival" });
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  await screen.findByRole("heading", { name: "Her" });
+
+  // An answer still saving: Undo waits for it.
+  let saved: (response: Response) => void = () => {};
+  answers[`PUT ${UR}/me/watchlist/2`] = new Promise<Response>((done) => (saved = done));
+  fireEvent.click(screen.getByRole("button", { name: "Add to watchlist" }));
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Arrival" }));
+  expect(sent("DELETE", `${UR}/me/not-seen/1`)).toHaveLength(0);
+  saved(new Response(null, { status: 204 }));
+  await screen.findByRole("heading", { name: "Moon" });
+
+  // An undo still saving: the movie shown waits for it.
+  let undone: (response: Response) => void = () => {};
+  answers[`DELETE ${UR}/me/watchlist/2`] = new Promise<Response>((done) => (undone = done));
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Her" }));
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  expect(sent("PUT", `${UR}/me/not-seen/3`)).toHaveLength(0);
+  undone(new Response(null, { status: 204 }));
+  expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
+  // Next in line is the answer before it, not one given during the undo.
+  expect(screen.getByRole("button", { name: "Undo your answer for Arrival" })).toBeTruthy();
+});
+
+test("an undo that is not saved says so and keeps the movie shown", async () => {
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Arrival" });
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  await screen.findByRole("heading", { name: "Her" });
+  answers[`DELETE ${UR}/me/not-seen/1`] = 503;
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Arrival" }));
+  expect(await screen.findByText("That was not undone. Try again.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Her" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Undo your answer for Arrival" })).toBeTruthy();
+});
+
+test("add to watchlist on the rate page moves on too, and says how it differs", async () => {
+  renderAt("/rate");
+  expect(
+    await screen.findByText("Haven't seen: skip it. Watchlist: skip it and save it for later."),
+  ).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
   expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
   expect(sent("PUT", `${UR}/me/watchlist/1`)).toHaveLength(1);
 });
@@ -270,7 +368,7 @@ test("my movies shows the watchlist and the ratings with their stars", async () 
   mine.watchlist = [{ tmdb_id: 3, added_at: "" }];
   mine.ratings = [{ tmdb_id: 2, stars: 4, updated_at: "" }];
   renderAt("/me");
-  const watchlist = await screen.findByRole("region", { name: "Want to watch" });
+  const watchlist = await screen.findByRole("region", { name: "Watchlist" });
   expect(await within(watchlist).findByRole("link", { name: /Moon/ })).toBeTruthy();
   const ratings = screen.getByRole("region", { name: "Your ratings" });
   const her = await within(ratings).findByRole("link", { name: /Her/ });
@@ -288,7 +386,7 @@ test("when users-ratings is down, the movie page and header say so", async () =>
   answers[`GET ${UR}/me`] = () => DANA;
   fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]);
   expect(await screen.findByRole("group", { name: "Your rating" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: /signed in as Dana/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Account: Dana" })).toBeTruthy();
 });
 
 test("my movies says when catalog is loading, failed, or no longer has a movie", async () => {
@@ -435,13 +533,12 @@ test("for you leaves out a movie rated since the list was made", async () => {
   expect(screen.queryByText("Arrival")).toBeNull();
 });
 
-test("want to watch on the top pick", async () => {
+test("add to watchlist on the top pick", async () => {
   rated(10);
   answers[REC_LIST] = list([3, 94]);
   renderAt("/");
-  const button = await screen.findByRole("button", { name: "Want to watch" });
-  fireEvent.click(button);
-  await vi.waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
+  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
+  expect(await screen.findByRole("button", { name: "On your watchlist, press to remove" })).toBeTruthy();
   expect(sent("PUT", `${UR}/me/watchlist/3`)).toHaveLength(1);
 });
 

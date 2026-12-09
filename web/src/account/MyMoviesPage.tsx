@@ -41,9 +41,9 @@ export function MyMoviesPage() {
             </p>
           )}
           <section className="my-section" aria-labelledby="my-watchlist">
-            <h2 id="my-watchlist">Want to watch</h2>
+            <h2 id="my-watchlist">Watchlist</h2>
             {answers.watchlist.length === 0 ? (
-              <p className="quiet">Nothing yet. Press Want to watch on a movie to save it here.</p>
+              <p className="quiet">Nothing yet. Press Add to watchlist on a movie to save it here.</p>
             ) : (
               <Grid ids={answers.watchlist} movies={movies.byId} />
             )}

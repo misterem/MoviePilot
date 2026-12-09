@@ -1,7 +1,8 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useAccount } from "../account/AccountProvider";
 import { Progress } from "../account/Progress";
+import { WatchlistButton } from "../account/WatchlistButton";
 import { SignInPrompt } from "../account/SignInPrompt";
 import { RATINGS_FOR_A_LIST } from "../account/types";
 import { ApiError, sendJson } from "../api";
@@ -63,6 +64,16 @@ function Ask({ userId }: { userId: number }) {
     last ? { kind: "answered", result: last.result } : { kind: "idle" },
   );
   const controller = useRef<AbortController>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // The box grows with the request, so a long one stays readable on a phone (CSS caps it).
+  useLayoutEffect(() => {
+    const field = box.current;
+    if (!field) return;
+    field.style.height = "auto";
+    // scrollHeight leaves out the border, which the box's height includes.
+    const border = field.offsetHeight - field.clientHeight;
+    field.style.height = `${field.scrollHeight + border}px`;
+  }, [request]);
   useEffect(() => () => controller.current?.abort(), []);
 
   async function ask(event: FormEvent) {
@@ -96,13 +107,23 @@ function Ask({ userId }: { userId: number }) {
         Ask in your own words. AI picks from movies you haven't rated, based on your ratings.
       </p>
       <form className="search-row ask-form" onSubmit={ask}>
-        <input
-          className="field search-field"
+        <textarea
+          ref={box}
+          className="field search-field ask-field"
           aria-label="Ask for a movie"
           placeholder={EXAMPLE}
           maxLength={200}
+          rows={1}
+          enterKeyHint="send"
           value={request}
-          onChange={(event) => setRequest(event.target.value)}
+          // One line of text: a pasted line break becomes a space.
+          onChange={(event) => setRequest(event.target.value.replace(/\s*\n\s*/g, " "))}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
         />
         <button type="submit" className="button ask-button" aria-disabled={asking}>
           <Sparkle className="ask-sparkle" />
@@ -214,15 +235,7 @@ function AskPick({ pick }: { pick: Pick }) {
           <p className="ask-pick-reason">{pick.reason}</p>
         </div>
         <div className="movie-actions-row">
-          <button
-            type="button"
-            className="button"
-            aria-pressed={onWatchlist}
-            aria-disabled={busy}
-            onClick={toggle}
-          >
-            Want to watch
-          </button>
+          <WatchlistButton onWatchlist={onWatchlist} busy={busy} onClick={toggle} />
         </div>
         {failed && <p role="alert">That was not saved. Try again.</p>}
       </div>
