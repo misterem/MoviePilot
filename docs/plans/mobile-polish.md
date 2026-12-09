@@ -37,3 +37,9 @@ Colours: no new ones; the account initial uses the existing neutral tokens (yell
 - By hand on the local stack, 375 px: Rate fits one screen with the bar at the bottom ("Seen it? Rate it." is left out there; the stars keep their "Your rating" label); the account menu opens under the initial; a 4-line Ask request shows in full. 1280 px: Rate as before, the account button shows the initial and the name.
 - Undo: Vitest covers going back two answers (watchlist, then a rating, each movie shown again even when the feed has nothing else) and a failed undo. By hand at 375 px: Haven't seen, then Undo brought the movie back and removed the answer.
 - Found while checking: the Ask box needed its own top and bottom padding and the border in its height, or the first line was cut off.
+
+## After review
+- Undo and an answer could overlap (tap Undo, then answer before it was saved), which put the undo list out of step. Now one answer or undo is saved at a time: while one is saving, the stars, the buttons and Undo wait. Undo removes exactly the answer it took back.
+- Choosing My movies in the account menu while already on My movies now closes the menu (so does Sign out).
+- The Ask test now checks that the box takes the height of its text.
+- The phone check no longer tests "the next movie starts at the top": it could not fail. In a real browser the page is shorter than the screen while the next movie loads, so it is back at the top either way (checked by removing the scroll in the code: the test still passed). The scroll stays as a guard for tall pages; Vitest checks it is asked for.

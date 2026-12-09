@@ -12,10 +12,4 @@ test("on a phone, Rate's stars and buttons are on screen without scrolling", asy
   for (const star of await stars.all()) await expect(star).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Haven't seen it" })).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Add to watchlist" })).toBeInViewport({ ratio: 1 });
-
-  // After an answer, the next movie starts at the top.
-  const before = await page.locator("h2.movie-title").textContent();
-  await page.getByRole("button", { name: "Haven't seen it" }).click();
-  await expect(page.locator("h2.movie-title")).not.toHaveText(before ?? "");
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });

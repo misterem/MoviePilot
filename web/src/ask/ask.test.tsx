@@ -99,13 +99,16 @@ function asked() {
   return requests.filter((r) => r.method === "POST" && r.path === ASK);
 }
 
-test("the box wraps a long request, Enter sends it, and line breaks become spaces", async () => {
+test("the box grows with a long request, Enter sends it, and line breaks become spaces", async () => {
   renderAsk();
   const box = await screen.findByRole("textbox", { name: "Ask for a movie" });
   expect(box.tagName).toBe("TEXTAREA");
   expect(box.getAttribute("enterkeyhint")).toBe("send");
+  // jsdom has no layout: the text's height is given, and the box takes it.
+  Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => 96 });
   fireEvent.change(box, { target: { value: "a 90s\ncomedy" } });
   expect((box as HTMLTextAreaElement).value).toBe("a 90s comedy");
+  expect(box.style.height).toBe("96px");
   fireEvent.keyDown(box, { key: "Enter" });
   await vi.waitFor(() => expect(asked()).toHaveLength(1));
 });

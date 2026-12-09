@@ -185,6 +185,11 @@ test("the account menu leads to my movies and closes on Escape or a click outsid
   fireEvent.click(myMovies);
   expect(await screen.findByRole("heading", { name: "My movies" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+
+  // Already on My movies: the link does not change the page, but still closes the menu.
+  fireEvent.click(account);
+  fireEvent.click(screen.getByRole("link", { name: /My movies/ }));
+  expect(account.getAttribute("aria-expanded")).toBe("false");
 });
 
 test("signing out", async () => {
@@ -308,6 +313,33 @@ test("undo takes back the answers of this visit one at a time, showing each movi
   expect(sent("DELETE", `${UR}/me/ratings/2`)).toHaveLength(1);
   // Ratings from before this visit are not undone here.
   expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+});
+
+test("while an undo is saving, the movie shown cannot be answered, and the reverse", async () => {
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Arrival" });
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  await screen.findByRole("heading", { name: "Her" });
+
+  // An answer still saving: Undo waits for it.
+  let saved: (response: Response) => void = () => {};
+  answers[`PUT ${UR}/me/watchlist/2`] = new Promise<Response>((done) => (saved = done));
+  fireEvent.click(screen.getByRole("button", { name: "Add to watchlist" }));
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Arrival" }));
+  expect(sent("DELETE", `${UR}/me/not-seen/1`)).toHaveLength(0);
+  saved(new Response(null, { status: 204 }));
+  await screen.findByRole("heading", { name: "Moon" });
+
+  // An undo still saving: the movie shown waits for it.
+  let undone: (response: Response) => void = () => {};
+  answers[`DELETE ${UR}/me/watchlist/2`] = new Promise<Response>((done) => (undone = done));
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Her" }));
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  expect(sent("PUT", `${UR}/me/not-seen/3`)).toHaveLength(0);
+  undone(new Response(null, { status: 204 }));
+  expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
+  // Next in line is the answer before it, not one given during the undo.
+  expect(screen.getByRole("button", { name: "Undo your answer for Arrival" })).toBeTruthy();
 });
 
 test("an undo that is not saved says so and keeps the movie shown", async () => {

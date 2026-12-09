@@ -42,7 +42,8 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   // Undo goes back through this visit's answers, newest first, showing each movie again.
   const [history, setHistory] = useState<Answered[]>([]);
   const [again, setAgain] = useState<number>();
-  const [undoing, setUndoing] = useState(false);
+  // One answer or undo at a time, so the history stays in step with what was saved.
+  const [saving, setSaving] = useState(false);
   const [undoFailed, setUndoFailed] = useState(false);
   const tmdbId = again ?? next.tmdbId;
   const { failed, finished, retry } = next;
@@ -56,20 +57,20 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   }
 
   async function undo() {
-    if (!last || undoing) return;
-    setUndoing(true);
+    if (!last || saving) return;
+    setSaving(true);
     setUndoFailed(false);
     try {
       if (last.kind === "rating") await removeRating(last.tmdbId);
       else if (last.kind === "notSeen") await removeNotSeen(last.tmdbId);
       else await setWatchlist(last.tmdbId, false);
-      setHistory((done) => done.slice(0, -1));
+      setHistory((done) => done.filter((answer) => answer !== last));
       setAgain(last.tmdbId);
       setAnsweredHere(true);
     } catch {
       setUndoFailed(true);
     } finally {
-      setUndoing(false);
+      setSaving(false);
     }
   }
 
@@ -81,7 +82,7 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
             type="button"
             className="link-button"
             aria-label={`Undo your answer for ${last.title}`}
-            aria-disabled={undoing}
+            aria-disabled={saving}
             onClick={undo}
           >
             ↶ Undo
@@ -90,7 +91,14 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
         </div>
       )}
       {tmdbId !== undefined && (
-        <RateCard key={tmdbId} tmdbId={tmdbId} focus={answeredHere} onAnswered={onAnswered} />
+        <RateCard
+          key={tmdbId}
+          tmdbId={tmdbId}
+          focus={answeredHere}
+          saving={saving}
+          setSaving={setSaving}
+          onAnswered={onAnswered}
+        />
       )}
       {tmdbId === undefined && failed && (
         <>
@@ -185,15 +193,15 @@ function usePopularMovie(answered: Set<number>, enabled: boolean) {
   };
 }
 
-function RateCard({
-  tmdbId,
-  focus,
-  onAnswered,
-}: {
-  tmdbId: number;
+type CardProps = {
   focus: boolean;
+  /** Shared with Undo: true while an answer or an undo is being saved. */
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
   onAnswered: (answer: Answered) => void;
-}) {
+};
+
+function RateCard({ tmdbId, ...props }: CardProps & { tmdbId: number }) {
   const { data: movie, error, retry } = useApi<MovieDetail>(`/api/catalog/movies/${tmdbId}`);
   if (error) {
     return (
@@ -206,20 +214,17 @@ function RateCard({
     );
   }
   if (!movie) return <p role="status">Loading…</p>;
-  return <RateCardShown movie={movie} focus={focus} onAnswered={onAnswered} />;
+  return <RateCardShown movie={movie} {...props} />;
 }
 
 function RateCardShown({
   movie,
   focus,
+  saving,
+  setSaving,
   onAnswered,
-}: {
-  movie: MovieDetail;
-  focus: boolean;
-  onAnswered: (answer: Answered) => void;
-}) {
+}: CardProps & { movie: MovieDetail }) {
   const { rate, answerNotSeen, setWatchlist } = useAccount();
-  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -232,8 +237,8 @@ function RateCardShown({
   }, [focus]);
 
   async function answer(kind: Answered["kind"], action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
+    if (saving) return;
+    setSaving(true);
     setFailed(false);
     try {
       await action();
@@ -241,7 +246,8 @@ function RateCardShown({
       onAnswered({ tmdbId: movie.tmdb_id, title: movie.title, kind });
     } catch {
       setFailed(true);
-      setBusy(false);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -266,13 +272,13 @@ function RateCardShown({
         <div className="rate-actions">
           <div>
             <p className="rate-question">Seen it? Rate it.</p>
-            <Stars size="large" busy={busy} onChange={(n) => answer("rating", () => rate(id, n))} />
+            <Stars size="large" busy={saving} onChange={(n) => answer("rating", () => rate(id, n))} />
           </div>
           <div className="movie-actions-row">
             <button
               type="button"
               className="button"
-              aria-disabled={busy}
+              aria-disabled={saving}
               onClick={() => answer("notSeen", () => answerNotSeen(id))}
             >
               Haven't seen it
@@ -280,7 +286,7 @@ function RateCardShown({
             <button
               type="button"
               className="button"
-              aria-disabled={busy}
+              aria-disabled={saving}
               onClick={() => answer("watchlist", () => setWatchlist(id, true))}
             >
               Add to watchlist

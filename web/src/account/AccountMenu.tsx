@@ -38,7 +38,8 @@ export function AccountMenu() {
 }
 
 /** A button with the user's initial (and name, on wider screens) that opens a small menu: My
- * movies and Sign out. It closes on Escape, a click outside, or moving to another page. */
+ * movies and Sign out. It closes on choosing one, Escape, a click outside, or moving to another
+ * page. */
 function SignedIn({ name, onSignOut }: { name: string; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -92,13 +93,20 @@ function SignedIn({ name, onSignOut }: { name: string; onSignOut: () => void }) 
       {open && (
         <ul id="account-menu-list" className="account-list">
           <li>
-            <Link to="/me" className="account-item">
+            <Link to="/me" className="account-item" onClick={() => setOpen(false)}>
               My movies
               <span className="account-item-note">Ratings and watchlist</span>
             </Link>
           </li>
           <li>
-            <button type="button" className="account-item" onClick={onSignOut}>
+            <button
+              type="button"
+              className="account-item"
+              onClick={() => {
+                setOpen(false);
+                onSignOut();
+              }}
+            >
               Sign out
             </button>
           </li>
