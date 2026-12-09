@@ -16,6 +16,7 @@
 | 2 | "Want to watch" is unclear | Renamed everywhere in the UI (movie page, Rate, For you top pick, Ask picks): **Add to watchlist**, and **On your watchlist ✓** once added (still a toggle). My movies: the section is **Watchlist**. On Rate, one quiet line under the buttons: "Haven't seen: skip it. Watchlist: skip it and save it for later." Spec text follows |
 | 3 | The profile is hidden behind the user's name | The four main links stay visible. The name and Sign out become one account button (initial in a circle; the name too on wider screens) that opens a small menu: **My movies**, "ratings and watchlist", and **Sign out**. A plain disclosure (button + list), keyboard friendly; closes on Escape, a click outside, or moving to another page |
 | 4 | The Ask box is one line, so a long request scrolls out of sight | A text box that grows with the request, up to about 4 lines, then scrolls. Enter sends (`enterKeyHint="send"`); line breaks are not kept (200 characters max) |
+| 5 | A mis-tap on Rate cannot be taken back (asked for after the first four) | A **↶ Undo** link above the poster, on the left, once something was answered on this visit. Each press takes back the newest answer of the visit (rating, haven't seen, or watchlist, through the existing DELETE endpoints) and shows that movie again, even if the feed would now pick another. Forgotten on leaving the page; answers from earlier visits are not undone here. If it cannot be saved: "That was not undone. Try again." Screen readers hear "Undo your answer for <title>" |
 
 Colours: no new ones; the account initial uses the existing neutral tokens (yellow stays for personal match and stars, lilac for AI).
 
@@ -34,4 +35,5 @@ Colours: no new ones; the account initial uses the existing neutral tokens (yell
 ## Checked
 - Vitest: 83 tests, lint and types pass. `scripts/e2e.sh`: main flow, the new phone check and ai down all pass; the stack is removed after.
 - By hand on the local stack, 375 px: Rate fits one screen with the bar at the bottom ("Seen it? Rate it." is left out there; the stars keep their "Your rating" label); the account menu opens under the initial; a 4-line Ask request shows in full. 1280 px: Rate as before, the account button shows the initial and the name.
+- Undo: Vitest covers going back two answers (watchlist, then a rating, each movie shown again even when the feed has nothing else) and a failed undo. By hand at 375 px: Haven't seen, then Undo brought the movie back and removed the answer.
 - Found while checking: the Ask box needed its own top and bottom padding and the border in its height, or the first line was cut off.

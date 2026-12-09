@@ -634,6 +634,15 @@ h2 {
   font-weight: 600;
 }
 
+/* Undo, above the movie on the left: takes back this visit's answers, newest first. */
+.rate-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  margin-bottom: 0.75rem;
+}
+
 .rate-actions {
   display: flex;
   flex-direction: column;

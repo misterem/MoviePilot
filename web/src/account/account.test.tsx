@@ -286,6 +286,42 @@ test("rate skips answered movies and moves on after each answer", async () => {
   expect(screen.getByText("2 of 10 rated")).toBeTruthy();
 });
 
+test("undo takes back the answers of this visit one at a time, showing each movie again", async () => {
+  mine.ratings = [{ tmdb_id: 1, stars: 5, updated_at: "" }];
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Her" });
+  expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "4 of 5 stars" }));
+  await screen.findByRole("heading", { name: "Moon" });
+  fireEvent.click(screen.getByRole("button", { name: "Add to watchlist" }));
+  await screen.findByText("You have answered every movie in the catalog.");
+  // The recommender would suggest something else now: undo still brings back the movie.
+  answers[`GET ${REC}/to-rate`] = { items: [] };
+
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Moon" }));
+  const moon = await screen.findByRole("heading", { name: "Moon" });
+  expect(document.activeElement).toBe(moon);
+  expect(sent("DELETE", `${UR}/me/watchlist/3`)).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Her" }));
+  expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
+  expect(sent("DELETE", `${UR}/me/ratings/2`)).toHaveLength(1);
+  // Ratings from before this visit are not undone here.
+  expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+});
+
+test("an undo that is not saved says so and keeps the movie shown", async () => {
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Arrival" });
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  await screen.findByRole("heading", { name: "Her" });
+  answers[`DELETE ${UR}/me/not-seen/1`] = 503;
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Arrival" }));
+  expect(await screen.findByText("That was not undone. Try again.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Her" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Undo your answer for Arrival" })).toBeTruthy();
+});
+
 test("add to watchlist on the rate page moves on too, and says how it differs", async () => {
   renderAt("/rate");
   expect(

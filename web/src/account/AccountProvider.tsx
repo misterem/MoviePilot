@@ -22,6 +22,7 @@ interface Account {
   removeRating: (tmdbId: number) => Promise<void>;
   setWatchlist: (tmdbId: number, on: boolean) => Promise<void>;
   answerNotSeen: (tmdbId: number) => Promise<void>;
+  removeNotSeen: (tmdbId: number) => Promise<void>;
 }
 
 const AccountContext = createContext<Account | null>(null);
@@ -144,6 +145,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         change(
           () => sendJson("PUT", `${API}/me/not-seen/${tmdbId}`),
           (a) => ({ ...a, notSeen: [tmdbId, ...a.notSeen.filter((id) => id !== tmdbId)] }),
+        ),
+      removeNotSeen: (tmdbId) =>
+        change(
+          () => sendJson("DELETE", `${API}/me/not-seen/${tmdbId}`),
+          (a) => ({ ...a, notSeen: a.notSeen.filter((id) => id !== tmdbId) }),
         ),
     }),
     [status, user, answers, answersFailed, reload, change, signIn],
