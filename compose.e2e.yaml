@@ -1,0 +1,44 @@
+# The end-to-end test stack, on top of compose.yaml (scripts/e2e.sh): fakes instead of Google and
+# Bedrock, made-up movies, and its own project, images, database and port (8081), so the dev stack
+# is never touched. Settings come from e2e/e2e.env, not .env. Never used in production.
+name: moviepilot-e2e
+
+services:
+  users-ratings:
+    environment:
+      E2E_FAKES: "true"
+
+  ai:
+    environment:
+      E2E_FAKES: "true"
+      AWS_BEARER_TOKEN_BEDROCK: ""
+      LANGFUSE_PUBLIC_KEY: ""
+      LANGFUSE_SECRET_KEY: ""
+    volumes: !reset []
+
+  # No v2 model file: the list uses v1.
+  recommender:
+    volumes: !reset []
+
+  embed:
+    environment:
+      E2E_FAKES: "true"
+      AWS_BEARER_TOKEN_BEDROCK: ""
+    volumes: !reset []
+
+  # Loads e2e/movies.json into catalog, instead of the seed.
+  fixture:
+    image: ${IMAGE_PREFIX:-moviepilot}/catalog:${IMAGE_TAG:-latest}
+    profiles: [jobs]
+    command: python -m catalog.fixture /e2e/movies.json
+    depends_on:
+      catalog:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:?}@postgres:5432/moviepilot
+    volumes:
+      - ./e2e:/e2e:ro
+
+  web:
+    ports: !override
+      - "127.0.0.1:8081:80"

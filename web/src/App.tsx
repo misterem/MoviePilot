@@ -10,6 +10,7 @@ import { BrowsePage } from "./movies/BrowsePage";
 import { MoviePage } from "./movies/MoviePage";
 import { Sparkle } from "./Sparkle";
 import { StatusPage } from "./StatusPage";
+import { usePageTitle } from "./usePageTitle";
 
 export function App() {
   const { pathname } = useLocation();
@@ -47,7 +48,7 @@ export function App() {
             <Route path="/rate" element={<RatePage />} />
             <Route path="/me" element={<MyMoviesPage />} />
             <Route path="/status" element={<StatusPage />} />
-            <Route path="*" element={<h1>Page not found</h1>} />
+            <Route path="*" element={<PageNotFound />} />
           </Routes>
         </main>
         <footer>
@@ -56,5 +57,17 @@ export function App() {
         </footer>
       </div>
     </AccountProvider>
+  );
+}
+
+function PageNotFound() {
+  usePageTitle("Page not found");
+  return (
+    <>
+      <h1>Page not found</h1>
+      <p>
+        There is nothing at this address. <Link to="/browse">Browse movies</Link>
+      </p>
+    </>
   );
 }

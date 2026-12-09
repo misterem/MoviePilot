@@ -202,8 +202,23 @@ def run(
     return summary
 
 
+class WordsEmbedder:
+    """For the end-to-end test stack only (E2E_FAKES): no Bedrock. Each word of the text adds
+    to one of the numbers, chosen by its hash, so movies sharing genres, director or cast are
+    alike. The same text always gives the same vector."""
+
+    def embed(self, text: str) -> list[float]:
+        vector = [0.0] * DIMENSIONS
+        for word in text.lower().replace(",", " ").replace(".", " ").split():
+            slot = int.from_bytes(hashlib.sha256(word.encode()).digest()[:4], "big")
+            vector[slot % DIMENSIONS] += 1.0
+        norm = sum(v * v for v in vector) ** 0.5 or 1.0
+        return [v / norm for v in vector]
+
+
 class EmbedSettings(Settings):
     catalog_url: str = Field(default="http://catalog:8000")
+    e2e_fakes: bool = False
 
 
 def main() -> int:
@@ -212,7 +227,8 @@ def main() -> int:
     settings = EmbedSettings()
     engine = make_engine(settings.database_url)
     try:
-        summary = run(engine, CatalogClient(settings.catalog_url), BedrockEmbedder())
+        embedder = WordsEmbedder() if settings.e2e_fakes else BedrockEmbedder()
+        summary = run(engine, CatalogClient(settings.catalog_url), embedder)
     except (CatalogUnavailable, EmbeddingUnavailable) as error:
         logger.error("Stopped: %s. What was saved is kept; run the job again to continue.", error)
         return 1

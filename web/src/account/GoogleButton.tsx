@@ -84,6 +84,8 @@ export function GoogleButton() {
           size: "large",
           shape: "pill",
           text: "signin_with",
+          // The site is in English; otherwise Google follows the browser's language.
+          locale: "en",
         });
       },
       () => active && setProblem("Google sign-in could not be loaded."),

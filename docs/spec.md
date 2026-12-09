@@ -3,7 +3,7 @@
 ## 1. Business
 - **Product:** a taste.io-style movie recommender. Users rate movies they've seen and get a personal **match %** on every movie, plus recommendations.
 - **Users:** casual movie watchers who waste time scrolling streaming catalogs and don't trust generic "top rated" lists.
-- **Pain:** aggregate scores (IMDb, RT) describe the average viewer, not *you*. MoviePilot predicts how much **you** will like a movie and says why.
+- **Pain:** aggregate scores (IMDb, Metacritic) describe the average viewer, not *you*. MoviePilot predicts how much **you** will like a movie and says why.
 
 ## 2. Solution and scope
 - Google sign-in, rate movies 1–5, watchlist
@@ -136,7 +136,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock or ai down → list still shown, explanation left out, Ask says it has no answer right now; < 10 ratings → `409 need_more_ratings`; no embedding for any rated movie → `503 profile_not_ready`; v2 model file missing → v1 is the default, `503 model_missing` for collaborative |
 | NFR3 | `GET /recommendations` p95 < 500 ms (precomputed); agent answer < 15 s |
 | NFR4 | OMDB ≤ 1,000 calls per UTC day: runs reserve calls in catalog before making them, 980 a day (20 are kept for a run that crosses midnight). TMDB data stored, refreshed by re-running the seed |
-| NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
+| NFR5 | Every Claude call traced in Langfuse (prompt, output, latency, cost). The embed job's Titan calls, a one-off batch, are not traced |
 | NFR6 | Secrets in SSM Parameter Store; no keys in the repo |
 | NFR7 | A rating is saved even if the recompute call fails (2 s timeout); the next recompute uses all ratings |
 | NFR8 | Data survives EC2 stop or termination (separate EBS volume). `pg_dump` to S3 at boot, before deploys, every 2 h and at shutdown: losing the disk costs at most ~2 h of running time |
@@ -227,9 +227,9 @@ flowchart TB
 | LLM | Bedrock stubbed with a fake; for fixed prompts, a scripted fake model's tool calls must reach the right services with the right filters, and the results must come back to it | pytest, a scripted fake with the Bedrock client's interface |
 | Contract | Responses match `contracts/openapi/*.json` | schemathesis |
 | Model quality | v1 vs v2 on a MovieLens holdout (RMSE, precision@10); v2 saved only if it wins. CI trains on a small fixture | train job |
-| UI | Components + one end-to-end run of the main flow (fake sign-in, test environment only) | Vitest, Playwright |
+| UI | Components; the main flow end to end (sign in, rate 10, For you, movie page, Why you'll like it, Ask) and the same with ai down, on a test stack (`compose.e2e.yaml`: its own database and port, 60 made-up movies, fake Google sign-in, Claude and embeddings switched on by `E2E_FAKES`, which users-ratings refuses with secure cookies) | Vitest, Playwright (`scripts/e2e.sh`) |
 
-CI (GitHub Actions, every PR): ruff + tests for every service + UI build; shellcheck, cfn-lint and the Caddyfile. CD on merge to `main`: the same checks → ARM images → ECR → deploy to EC2 (see section 7).
+CI (GitHub Actions, every PR): ruff + tests for every service + UI lint, tests and build; the end-to-end test; shellcheck, cfn-lint and the Caddyfile. CD on merge to `main`: the same checks → ARM images → ECR → deploy to EC2 (see section 7).
 
 ## 9. Key decisions
 | Decision | Chosen | Alternatives considered |

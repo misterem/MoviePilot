@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePageTitle } from "./usePageTitle";
 
 const SERVICES = ["users-ratings", "catalog", "recommender", "ai"] as const;
 
@@ -16,6 +17,7 @@ async function checkHealth(service: string): Promise<Status> {
 }
 
 export function StatusPage() {
+  usePageTitle("Status");
   return (
     <>
       <h1>Status</h1>

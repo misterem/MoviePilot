@@ -36,6 +36,7 @@ let answers: Record<string, Answer>;
 let mine: MyMoviesResult;
 let session: boolean;
 let googleCallback: ((answer: { credential: string }) => void) | undefined;
+let buttonOptions: Record<string, string | number> | undefined;
 
 function summary({ tmdb_id, title, year, poster_path, imdb_rating }: MovieDetail): MovieSummary {
   return { tmdb_id, title, year, poster_path, imdb_rating };
@@ -95,7 +96,8 @@ beforeEach(() => {
         initialize: (options: { callback: typeof googleCallback }) => {
           googleCallback = options.callback;
         },
-        renderButton: (parent: HTMLElement) => {
+        renderButton: (parent: HTMLElement, options: Record<string, string | number>) => {
+          buttonOptions = options;
           const button = document.createElement("button");
           button.textContent = "Sign in with Google";
           button.onclick = () => googleCallback?.({ credential: "google-id-token" });
@@ -137,6 +139,13 @@ test("signing in with Google sends the ID token and shows who is signed in", asy
   expect(await screen.findByRole("link", { name: /signed in as Dana/ })).toBeTruthy();
   expect(sent("POST", `${UR}/auth/google`)[0].body).toEqual({ credential: "google-id-token" });
   expect(await screen.findByText("0 of 10 rated")).toBeTruthy();
+});
+
+test("Google's button is in English, like the site, whatever the browser's language", async () => {
+  signedOut();
+  renderAt("/");
+  await screen.findAllByRole("button", { name: "Sign in with Google" });
+  expect(buttonOptions?.locale).toBe("en");
 });
 
 test("a failed sign-in says so", async () => {

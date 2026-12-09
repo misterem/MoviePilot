@@ -16,6 +16,7 @@ from recommender.embed import (
     CatalogClient,
     CatalogUnavailable,
     EmbeddingUnavailable,
+    WordsEmbedder,
     movie_text,
     run,
 )
@@ -304,3 +305,17 @@ def test_without_an_api_key_the_aws_profile_signs_the_request(monkeypatch):
 def test_an_empty_aws_profile_means_the_default_one(monkeypatch):
     header = authorization_sent(monkeypatch, AWS_PROFILE="", AWS_BEARER_TOKEN_BEDROCK="k")
     assert header == "Bearer k"
+
+
+def test_the_test_stacks_embedder_puts_alike_texts_close():
+    embedder = WordsEmbedder()
+    comedy = embedder.embed("Genres: Comedy, Romance. Directed by Nora Ephron.")
+    also_comedy = embedder.embed("Genres: Comedy. Directed by Nora Ephron.")
+    horror = embedder.embed("Genres: Horror. Directed by Wes Craven.")
+
+    def cosine(a, b):
+        return sum(x * y for x, y in zip(a, b, strict=True))
+
+    assert len(comedy) == DIMENSIONS
+    assert embedder.embed("Genres: Horror. Directed by Wes Craven.") == horror
+    assert cosine(comedy, also_comedy) > cosine(comedy, horror)

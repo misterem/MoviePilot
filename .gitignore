@@ -27,3 +27,8 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Playwright
+playwright-report/
+test-results/
+e2e/compose.log
