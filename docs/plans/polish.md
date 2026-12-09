@@ -18,15 +18,16 @@ Checked on the local stack (signed out, desktop and mobile width, catalog stoppe
 | Unknown movie id | "Movie not found" with a link to Browse | OK |
 | Unknown page | "Page not found", with no link and no page title | **Fix:** add a link home and a title |
 | Status, movie not found, page not found | Browser tab says only "MoviePilot" | **Fix:** page titles |
-| Recommender down / not ready | For you: "Recommendations are not ready yet" / "could not be loaded" with Try again; 409 says to rate another movie | OK (code); check live |
-| Bedrock or ai down | "Why you'll like it" is left out; Ask says "No answer right now" | OK (code); check live |
-| Fewer than 10 ratings | Ask and For you show progress and "Rate movies" | OK (code); check live |
+| Recommender down (checked live, signed in) | For you: "Your list could not be loaded" with Try again; movie page without match % and Why; Rate still offers movies; Ask: "No answer right now". Same for ~10 s after the recommender starts, while it rebuilds lists | OK |
+| ai down (live) | For you and the movie page show everything but Why; Ask: "No answer right now" | OK |
+| Bedrock unreachable (live, a region that does not exist) | Movie page without Why; Ask: "No answer right now" | OK |
+| Fewer than 10 ratings (live, on the test stack) | For you and Ask: "3 of 10 rated, Rate 7 more" and Rate movies; movie page: "Rate 7 more to see your match" | OK |
 | Rated everything suggested | "You have rated every movie we could suggest" | OK |
 | Mobile (375 px) | Movie page and Ask fit; no sideways scroll | OK |
 | Google button | Shows in the browser's language (Hebrew here), while the site is in English | **Fix (agreed):** force English |
 | Spec, section 1 | Still says "(IMDb, RT)"; Rotten Tomatoes is gone | **Fix** (in the spec pass) |
 
-Still to check with you signed in (I cannot sign in for you): For you, Rate, Why you'll like it and Ask, each with the recommender or ai stopped, and with Bedrock unreachable (a region that does not exist, for one run, as feature 7 did). Findings are small so far, so **one PR** is enough; if the signed-in check turns up more, I'll suggest a second.
+The signed-in check found nothing to fix, so this is **one PR**. Raised, not built: on "People like you", a few little-known movies with no IMDb score rank near the top (e.g. *Retribution*, 2023, 84 %), which is a model question, not polish.
 
 ## 2. Main-flow end-to-end test (Playwright)
 
