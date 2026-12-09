@@ -21,7 +21,7 @@ class AiSettings(Settings):
     explanations_per_hour: int = Field(default=30, ge=1)
     # "What should I watch?"
     agent_model: str = "anthropic.claude-haiku-4-5"
-    asks_per_hour: int = Field(default=10, ge=1)
+    asks_per_hour: int = Field(default=30, ge=1)
     # Langfuse Cloud. Empty keys turn tracing off.
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
