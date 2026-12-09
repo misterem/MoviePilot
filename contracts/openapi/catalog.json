@@ -150,6 +150,132 @@
         }
       }
     },
+    "/movies/ids": {
+      "get": {
+        "tags": [
+          "movies"
+        ],
+        "summary": "Movie Ids",
+        "description": "Every movie that passes the filters: the agent's candidates, ranked by the recommender.\nA movie whose year or runtime is unknown fails a filter on it.",
+        "operationId": "movie_ids_movies_ids_get",
+        "parameters": [
+          {
+            "name": "genres",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\x00]*$"
+              },
+              "maxItems": 30,
+              "description": "Any of these genres",
+              "default": [],
+              "title": "Genres"
+            },
+            "description": "Any of these genres"
+          },
+          {
+            "name": "exclude_genres",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\x00]*$"
+              },
+              "maxItems": 30,
+              "description": "None of these genres",
+              "default": [],
+              "title": "Exclude Genres"
+            },
+            "description": "None of these genres"
+          },
+          {
+            "name": "min_year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1870
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Year"
+            }
+          },
+          {
+            "name": "max_year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1870
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Year"
+            }
+          },
+          {
+            "name": "max_runtime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minutes",
+              "title": "Max Runtime"
+            },
+            "description": "Minutes"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieIds"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/movies/{tmdb_id}": {
       "get": {
         "tags": [
@@ -486,6 +612,23 @@
           "metacritic"
         ],
         "title": "MovieDetail"
+      },
+      "MovieIds": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "MovieIds",
+        "description": "Most voted first."
       },
       "MoviePage": {
         "properties": {

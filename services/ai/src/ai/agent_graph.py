@@ -73,8 +73,8 @@ Work in few turns, calling tools at the same time when you can:
 Choose picks that fit the request, including its mood (judge it from each movie's genres and
 overview), and prefer a higher match %. Each reason: one or two sentences to the user as "you",
 saying how it fits the request. When explain_match gives a rated movie of 4 or 5 stars that
-fits, name it with its stars, e.g. "You gave The Martian 4 stars". Use only facts the tools gave you. No spoilers beyond the
-overview. Do not mention the match %, which the page shows."""
+fits, name it with its stars, e.g. "You gave The Martian 4 stars". Use only facts the tools
+gave you. No spoilers beyond the overview. Do not mention the match %, which the page shows."""
 
 
 class Constraints(BaseModel):

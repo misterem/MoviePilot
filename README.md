@@ -57,6 +57,9 @@ The top pick on For you and every movie page say why you may like the movie: two
 
 Without Bedrock the site works as before; the explanation is left out.
 
+## Ask what to watch
+The **Ask** page takes a request in your own words ("something like Arrival but lighter, under 2 h") and answers with 3 to 5 movies you have not rated, each with your match % and a reason. An agent in the ai service (LangGraph, Claude Haiku 4.5 on Bedrock, about $0.02 and 6–8 s a request) turns the request into filters, asks catalog for the movies that pass and the recommender to rank them for you, and grounds each reason in your ratings. It needs the same Bedrock access as "Why you'll like it", sign-in and 10 ratings; at most 10 requests per user an hour. With Langfuse keys set, each request is one trace with every Claude call and tool call in it.
+
 ## Train recommender v2
 "People like you" on For you is a matrix factorization model trained on MovieLens 32M (`data/ml-32m.zip`, see above). After the embed job:
 

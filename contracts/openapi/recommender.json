@@ -340,6 +340,91 @@
         }
       }
     },
+    "/recommendations/{user_id}/rank": {
+      "post": {
+        "tags": [
+          "recommendations"
+        ],
+        "summary": "Rank",
+        "description": "The given movies by the user's match: what the \"What should I watch?\" agent asks for,\nafter filtering the catalog.",
+        "operationId": "rank_recommendations__user_id__rank_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "collaborative",
+                "predicted",
+                "similarity"
+              ],
+              "type": "string",
+              "description": "How to score movies; each method has its own list. Left out: collaborative while its model is loaded, else predicted. The response says which.",
+              "title": "Method"
+            },
+            "description": "How to score movies; each method has its own list. Left out: collaborative while its model is loaded, else predicted. The response says which."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RankRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankedList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "None of the `like` movies has an embedding"
+          },
+          "409": {
+            "description": "Fewer than 10 ratings"
+          },
+          "503": {
+            "description": "No embeddings yet, none for the rated movies, no list yet, or the collaborative method's model is not loaded"
+          }
+        }
+      }
+    },
     "/recommendations/{user_id}/to-rate": {
       "get": {
         "tags": [
@@ -516,6 +601,113 @@
         ],
         "title": "NeighbourList",
         "description": "Liked movies (4\u20135 stars) most like it first; then, if one is closer than the least alike\nof those, the most alike disliked movie (1\u20132 stars). With nothing liked, the nearest rated\nmovies whatever their stars. The movie itself is left out."
+      },
+      "RankRequest": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Ids",
+            "description": "The movies to rank, e.g. a catalog filter's"
+          },
+          "like": {
+            "items": {
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Like",
+            "description": "Keep only the 50 given movies most like these, by embedding",
+            "default": []
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 10
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "RankRequest"
+      },
+      "RankedList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RankedMatch"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "collaborative",
+              "predicted",
+              "similarity"
+            ],
+            "title": "Method"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "method"
+        ],
+        "title": "RankedList",
+        "description": "Best match first. Rated movies and the `like` movies are left out."
+      },
+      "RankedMatch": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          },
+          "match_pct": {
+            "type": "integer",
+            "title": "Match Pct"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "collaborative",
+              "predicted",
+              "similarity"
+            ],
+            "title": "Method"
+          },
+          "similarity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Similarity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "match_pct",
+          "method",
+          "similarity"
+        ],
+        "title": "RankedMatch"
       },
       "RatingIn": {
         "properties": {
