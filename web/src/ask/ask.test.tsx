@@ -212,7 +212,8 @@ test("another user does not see the last answer, and signing out forgets it", as
     session = false;
     return 204;
   };
-  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Account:/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByText(/Sign in and rate a few movies/);
   expect(sessionStorage.getItem("moviepilot.last-ask")).toBeNull();
   first.unmount();

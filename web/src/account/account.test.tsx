@@ -136,7 +136,7 @@ test("signing in with Google sends the ID token and shows who is signed in", asy
   fireEvent.click(
     await screen.findAllByRole("button", { name: "Sign in with Google" }).then((b) => b[0]),
   );
-  expect(await screen.findByRole("link", { name: /signed in as Dana/ })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Account: Dana" })).toBeTruthy();
   expect(sent("POST", `${UR}/auth/google`)[0].body).toEqual({ credential: "google-id-token" });
   expect(await screen.findByText("0 of 10 rated")).toBeTruthy();
 });
@@ -163,9 +163,34 @@ test("without a Google client, sign-in is shown as unavailable", async () => {
   expect(await screen.findByText("Sign-in is unavailable")).toBeTruthy();
 });
 
+test("the account menu leads to my movies and closes on Escape or a click outside", async () => {
+  renderAt("/browse");
+  const account = await screen.findByRole("button", { name: "Account: Dana" });
+  expect(account.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+
+  fireEvent.click(account);
+  expect(account.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+  expect(document.activeElement).toBe(account);
+
+  fireEvent.click(account);
+  fireEvent.pointerDown(screen.getByRole("main"));
+  expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+
+  fireEvent.click(account);
+  const myMovies = screen.getByRole("link", { name: /My movies/ });
+  expect(myMovies.textContent).toContain("Ratings and watchlist");
+  fireEvent.click(myMovies);
+  expect(await screen.findByRole("heading", { name: "My movies" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /My movies/ })).toBeNull();
+});
+
 test("signing out", async () => {
   renderAt("/browse");
-  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Account: Dana" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeTruthy();
   expect(sent("POST", `${UR}/auth/sign-out`)).toHaveLength(1);
 });
@@ -289,7 +314,7 @@ test("when users-ratings is down, the movie page and header say so", async () =>
   answers[`GET ${UR}/me`] = () => DANA;
   fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]);
   expect(await screen.findByRole("group", { name: "Your rating" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: /signed in as Dana/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Account: Dana" })).toBeTruthy();
 });
 
 test("my movies says when catalog is loading, failed, or no longer has a movie", async () => {
