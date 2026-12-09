@@ -10,16 +10,17 @@ import { Poster } from "../movies/Poster";
 import { MatchTicket } from "../recommendations/Match";
 import { useMatchMethod } from "../recommendations/method";
 import { usePageTitle } from "../usePageTitle";
+import { forgetLastAsk, LAST_ASK } from "./lastAsk";
 import type { AskResult, Pick } from "./types";
 
 const ASK = "/api/ai/agent/ask";
 // The agent answers within 15 s; a little more for the network.
 const TIMEOUT_MS = 20_000;
 const EXAMPLE = "Something like Arrival but lighter, under 2 h";
-// The last answer, so going to a movie and back still shows it.
-const KEY = "moviepilot.last-ask";
-
+// The last answer, so going to a movie and back still shows it. Only for the user who asked;
+// signing out forgets it.
 interface Asked {
+  userId: number;
   request: string;
   result: AskResult;
 }
@@ -48,14 +49,14 @@ export function AskPage() {
           </p>
         </>
       )}
-      {user && answers && answers.ratings.length >= RATINGS_FOR_A_LIST && <Ask />}
+      {user && answers && answers.ratings.length >= RATINGS_FOR_A_LIST && <Ask userId={user.id} />}
     </>
   );
 }
 
-function Ask() {
+function Ask({ userId }: { userId: number }) {
   const [method] = useMatchMethod();
-  const [last] = useState(remembered);
+  const [last] = useState(() => remembered(userId));
   const [request, setRequest] = useState(last?.request ?? "");
   const [state, setState] = useState<State>(
     last ? { kind: "answered", result: last.result } : { kind: "idle" },
@@ -79,7 +80,7 @@ function Ask() {
         { request: text, method: method === "collaborative" ? undefined : method },
         { timeout: TIMEOUT_MS, signal },
       );
-      remember({ request: text, result });
+      remember({ userId, request: text, result });
       setState({ kind: "answered", result });
     } catch (error) {
       if (signal.aborted) return; // Left the page. A timeout is shown like any failure.
@@ -151,7 +152,7 @@ function Failed({ status }: { status: number }) {
 function Answer({ result }: { result: AskResult }) {
   return (
     <>
-      <p className="quiet ask-summary">Looking for: {result.summary}.</p>
+      <p className="quiet ask-summary">Looking for: {result.summary.replace(/[.\s]+$/, "")}.</p>
       {result.picks.length === 0 ? (
         <p>Nothing fits all of that. Try asking with fewer limits.</p>
       ) : (
@@ -218,10 +219,13 @@ function AskPick({ pick }: { pick: Pick }) {
   );
 }
 
-function remembered(): Asked | null {
+function remembered(userId: number): Asked | null {
   try {
-    const value = sessionStorage.getItem(KEY);
-    return value ? (JSON.parse(value) as Asked) : null;
+    const value = sessionStorage.getItem(LAST_ASK);
+    const asked = value ? (JSON.parse(value) as Asked) : null;
+    if (asked?.userId === userId) return asked;
+    forgetLastAsk(); // Another user's.
+    return null;
   } catch {
     return null;
   }
@@ -229,7 +233,7 @@ function remembered(): Asked | null {
 
 function remember(asked: Asked) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(asked));
+    sessionStorage.setItem(LAST_ASK, JSON.stringify(asked));
   } catch {
     // Not remembered; the answer is still shown.
   }

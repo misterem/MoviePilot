@@ -29,3 +29,10 @@
 - Bedrock unreachable (a region that does not exist): `503 agent_unavailable` in 0.2 s, traced as an error.
 - Bedrock too slow (budget cut to 1.5 s): `504 agent_timeout` at 1.6 s, traced as an error.
 - Langfuse: the trace has the parse chain, 5 generations with tokens and cost, and a tool observation per call.
+
+## After review (fresh chat)
+- A tool outage gave 200 with no picks ("Nothing fits"); now 503 `agent_unavailable` when no recommendation could be fetched.
+- The budget now covers loading the ratings and the tools: a turn's tools stop waiting when only the answer's reserve is left; parsing gets at most 5 s. If the answer does not come, the 3 best matches found are given with a plain reason (trace warning).
+- Claude's constraints and picks are checked leniently (bad values left out); a `max_tokens` stop is no answer.
+- The last answer is kept per user and forgotten on sign-out.
+- Nits: unexpected tool errors are reported to Claude instead of a 500; a recommender 422 is reported as refused input; at most 8 tool calls a turn; one prompt line clarified; no double period after "Looking for"; the tests check tool spans sit inside the trace.

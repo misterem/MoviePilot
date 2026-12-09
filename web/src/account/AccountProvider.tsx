@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError, getJson, sendJson } from "../api";
+import { forgetLastAsk } from "../ask/lastAsk";
 import type { Answers, Me, MyMoviesResult } from "./types";
 
 const API = "/api/users-ratings";
@@ -110,6 +111,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut: async () => {
         await sendJson("POST", `${API}/auth/sign-out`);
+        forgetLastAsk();
         window.google?.accounts.id.disableAutoSelect();
         setUser(undefined);
         setAnswers(undefined);

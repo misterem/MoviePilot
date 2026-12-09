@@ -182,6 +182,36 @@ test("the last answer is still there after going to a movie and back", async () 
   expect(asked()).toHaveLength(1);
 });
 
+test("another user does not see the last answer, and signing out forgets it", async () => {
+  sessionStorage.setItem(
+    "moviepilot.last-ask",
+    JSON.stringify({ userId: 2, request: "Lee's request", result: RESULT }),
+  );
+  const first = renderAsk();
+  expect(await screen.findByRole("textbox", { name: "Ask for a movie" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Galaxy Quest" })).toBeNull();
+  expect(sessionStorage.getItem("moviepilot.last-ask")).toBeNull();
+
+  await ask("a 90s comedy");
+  await screen.findByText(/Looking for/);
+  expect(sessionStorage.getItem("moviepilot.last-ask")).toContain('"userId":1');
+  answers[`POST ${UR}/auth/sign-out`] = () => {
+    session = false;
+    return 204;
+  };
+  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  await screen.findByText(/Sign in and rate a few movies/);
+  expect(sessionStorage.getItem("moviepilot.last-ask")).toBeNull();
+  first.unmount();
+});
+
+test("a summary that ends with a period gets only one", async () => {
+  answers[`POST ${ASK}`] = { ...RESULT, summary: "a 90s comedy." };
+  renderAsk();
+  await ask("a 90s comedy");
+  expect(await screen.findByText("Looking for: a 90s comedy.")).toBeTruthy();
+});
+
 test("under 10 ratings, the page asks for more ratings first", async () => {
   mine = { ratings: TEN_RATINGS.slice(0, 4), watchlist: [], not_seen: [] };
   renderAsk();
