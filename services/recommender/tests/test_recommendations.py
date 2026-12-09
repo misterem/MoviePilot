@@ -433,3 +433,71 @@ def test_only_the_signed_in_user_may_ask(dana_rated, as_user, app):
     path = f"/recommendations/{DANA}/movies/{list(SCIFI)[8]}/neighbours"
     assert_problem(as_user(LEE).get(path), 403, "not_your_profile")
     assert_problem(TestClient(app).get(path), 401, "not_signed_in")
+
+
+def rank(client, body: dict, query: str = ""):
+    return client.post(f"/recommendations/{DANA}/rank{query}", json=body)
+
+
+def test_rank_orders_only_the_given_movies_by_match_and_leaves_out_rated_ones(
+    catalog, recompute, as_user
+):
+    ratings = loves_scifi_hates_horror()
+    recompute(DANA, ratings)
+    given = list(HORROR) + [list(SCIFI)[-1], UNKNOWN]
+    response = rank(as_user(DANA), {"ids": given, "limit": 5})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    ids = [item["tmdb_id"] for item in body["items"]]
+    assert len(ids) == 5
+    assert ids[0] == list(SCIFI)[-1]  # The one movie of the kind she loves.
+    assert set(ids[1:]) <= set(HORROR) - set(ratings)
+    matches = [item["match_pct"] for item in body["items"]]
+    assert matches == sorted(matches, reverse=True)
+    assert body["method"] == "predicted"
+    assert all(item["similarity"] is None for item in body["items"])
+
+
+def test_rank_like_keeps_the_movies_most_like_those_then_orders_them_by_match(
+    catalog, recompute, as_user, monkeypatch
+):
+    monkeypatch.setattr("recommender.recommendations.LIKE_POOL", 4)
+    recompute(DANA, loves_scifi_hates_horror())
+    seed = list(ROMANCE)[5]
+    body = rank(
+        as_user(DANA), {"ids": list(ROMANCE) + list(HORROR), "like": [seed], "limit": 10}
+    ).json()
+    ids = [item["tmdb_id"] for item in body["items"]]
+    assert len(ids) == 4
+    assert set(ids) <= set(ROMANCE) - {seed}
+    assert all(item["similarity"] > 0.5 for item in body["items"])
+    matches = [item["match_pct"] for item in body["items"]]
+    assert matches == sorted(matches, reverse=True)
+
+
+def test_rank_can_use_another_method(catalog, recompute, as_user):
+    recompute(DANA, loves_scifi_hates_horror())
+    body = rank(as_user(DANA), {"ids": list(ROMANCE)}, "?method=similarity").json()
+    assert body["method"] == "similarity"
+
+
+def test_rank_like_without_an_embedding_is_a_problem(catalog, recompute, as_user):
+    recompute(DANA, loves_scifi_hates_horror())
+    response = rank(as_user(DANA), {"ids": list(ROMANCE), "like": [UNKNOWN]})
+    assert_problem(response, 404, "movie_not_found")
+
+
+def test_rank_needs_ten_ratings_and_the_users_own_session(catalog, recompute, as_user, app):
+    recompute(DANA, {m: 5 for m in list(SCIFI)[:9]})
+    assert_problem(rank(as_user(DANA), {"ids": [200]}), 409, "need_more_ratings")
+    assert_problem(rank(as_user(LEE), {"ids": [200]}), 403, "not_your_profile")
+    assert_problem(rank(TestClient(app), {"ids": [200]}), 401, "not_signed_in")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"ids": []}, {"ids": [0]}, {"ids": [1], "like": [1, 2, 3, 4]}, {"ids": [1], "limit": 31}],
+)
+def test_rank_checks_its_body(catalog, recompute, as_user, body):
+    recompute(DANA, loves_scifi_hates_horror())
+    assert_problem(rank(as_user(DANA), body), 422, "validation_error")
