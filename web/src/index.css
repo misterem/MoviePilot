@@ -969,8 +969,12 @@ h2 {
     grid-template-columns: 6.5rem minmax(0, 1fr);
     align-items: start;
     gap: 1rem;
-    /* Room to scroll the end of the plot above the bar. */
-    padding-bottom: 15rem;
+  }
+
+  /* Room at the end of the page, so its last lines can scroll above the bar: the bar's
+     height (about 10rem, a line more when its hint wraps on a narrow phone). */
+  .page:has(.rate-actions) {
+    padding-bottom: calc(11.5rem + env(safe-area-inset-bottom));
   }
 
   .rate-card.movie .poster {
