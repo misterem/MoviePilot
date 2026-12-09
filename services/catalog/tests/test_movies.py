@@ -126,3 +126,44 @@ def test_an_unknown_movie_is_a_problem(client):
 @pytest.mark.parametrize("url", ["/movies?query=%00", "/movies?genre=%00", "/movies/99999999999"])
 def test_values_the_database_cannot_hold_are_rejected(client, url):
     assert client.get(url).status_code == 422
+
+
+def ids(client, **params):
+    response = client.get("/movies/ids", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()["ids"]
+
+
+def test_every_movie_id_most_voted_first(client, add_movie):
+    add_movie(1, "Small", tmdb_votes=10)
+    add_movie(2, "Big", tmdb_votes=900)
+    assert ids(client) == [2, 1]
+
+
+def test_ids_can_be_filtered_by_year_and_runtime(client, add_movie):
+    add_movie(1, "Short and old", year=1985, runtime=95)
+    add_movie(2, "Long", year=2010, runtime=170)
+    add_movie(3, "Short and new", year=2015, runtime=110)
+    add_movie(4, "Unknown runtime and year")
+    assert ids(client, max_runtime=120) == [1, 3]
+    assert ids(client, min_year=2000) == [2, 3]
+    assert ids(client, max_year=1999) == [1]
+    assert ids(client, min_year=2000, max_year=2012, max_runtime=180) == [2]
+
+
+def test_ids_can_be_filtered_by_any_of_some_genres_and_none_of_others(client, add_movie):
+    add_movie(1, "Heat", genres=["Crime", "Drama"])
+    add_movie(2, "Airplane!", genres=["Comedy"])
+    add_movie(3, "Scream", genres=["Comedy", "Horror"])
+    add_movie(4, "Alien", genres=["Horror", "Science Fiction"])
+    assert sorted(ids(client, genres=["Comedy", "Crime"])) == [1, 2, 3]
+    assert sorted(ids(client, exclude_genres=["Horror"])) == [1, 2]
+    assert ids(client, genres=["Comedy"], exclude_genres=["Horror"]) == [2]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"max_runtime": 0}, {"min_year": 1800}, {"max_year": 3000}, {"genres": ["\x00"]}],
+)
+def test_filters_out_of_range_are_rejected(client, params):
+    assert client.get("/movies/ids", params=params).status_code == 422
