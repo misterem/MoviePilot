@@ -31,3 +31,4 @@ data/
 # Playwright
 playwright-report/
 test-results/
+e2e/compose.log

@@ -1,8 +1,11 @@
 """The fake Claude of the end-to-end test stack, run through the real agent and explanations."""
 
+import pytest
+from pydantic import ValidationError
+
 from ai.e2e import E2eChat, E2eExplainer
 from ai.llm import BedrockChat, BedrockExplainer
-from ai.main import create_app
+from ai.main import AiSettings, create_app
 
 # The same as in conftest.py, which tests cannot import.
 DANA = 1
@@ -37,3 +40,11 @@ def test_fakes_are_off_unless_asked(service_database, monkeypatch):
     assert isinstance(fake.state.explainer, E2eExplainer)
     for made in (real, fake):
         made.state.engine.dispose()
+
+
+def test_fakes_refuse_to_start_in_production(service_database, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", service_database("ai"))
+    monkeypatch.setenv("E2E_FAKES", "true")
+    monkeypatch.setenv("LANGFUSE_ENVIRONMENT", "production")
+    with pytest.raises(ValidationError, match="only for the test stack"):
+        AiSettings()

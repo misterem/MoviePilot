@@ -3,14 +3,20 @@
 # made-up movies, embeds them with the fake embedder, runs Playwright, then removes the stack.
 # Also run by CI. Keep the stack afterwards with KEEP=1 (then: docker compose -p moviepilot-e2e down -v).
 set -euo pipefail
-cd "$(dirname "$0")/.."
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
 
+# Absolute paths: the cleanup below runs from wherever the script stopped.
 compose() {
-  docker compose -p moviepilot-e2e --env-file e2e/e2e.env -f compose.yaml -f compose.e2e.yaml "$@"
+  docker compose -p moviepilot-e2e --env-file "$root/e2e/e2e.env" \
+    -f "$root/compose.yaml" -f "$root/compose.e2e.yaml" "$@"
 }
 
 cleanup() {
+  status=$?
+  if [[ $status != 0 && -n "${CI:-}" ]]; then compose logs --no-color > "$root/e2e/compose.log" 2>&1 || true; fi
   if [[ "${KEEP:-}" != 1 ]]; then compose --profile jobs down -v --remove-orphans; fi
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -26,5 +32,5 @@ npx tsc -p .
 npx playwright install --with-deps chromium
 npx playwright test --grep-invert @ai-down
 # What the site does with the ai service down: the list still shows, without explanations.
-(cd .. && compose stop ai)
+compose stop ai
 npx playwright test --grep @ai-down

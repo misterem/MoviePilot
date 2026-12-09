@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from moviepilot_common import Settings, create_base_app, make_engine
 
@@ -30,6 +30,12 @@ class AiSettings(Settings):
     langfuse_environment: str = "local"
     # The end-to-end test stack's fake Claude (e2e.py).
     e2e_fakes: bool = False
+
+    @model_validator(mode="after")
+    def _fakes_only_in_tests(self):
+        if self.e2e_fakes and self.langfuse_environment == "production":
+            raise ValueError("E2E_FAKES gives made-up answers: only for the test stack")
+        return self
 
 
 def create_app() -> FastAPI:
