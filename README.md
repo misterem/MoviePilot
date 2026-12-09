@@ -116,6 +116,8 @@ npm run dev    # hot reload; API calls go to the running compose stack
 npm run lint && npm test && npm run build
 ```
 
+The main flow end to end (Playwright), as CI runs it: `scripts/e2e.sh`. It starts a separate test stack on port 8081 (`compose.e2e.yaml`: made-up movies, fake Google sign-in, Claude and embeddings, its own database), runs the tests and removes the stack; `KEEP=1` keeps it to look around. Your stack on 8080 is not touched.
+
 ## Layout
 | Path | What |
 |---|---|
@@ -124,5 +126,6 @@ npm run lint && npm test && npm run build
 | `libs/common` | Setup shared by the services; no business logic |
 | `contracts/openapi` | Committed API contracts, exported from the code |
 | `web` | React UI and the Caddy config that serves it and the APIs |
+| `e2e` | The Playwright end-to-end test, its made-up movies and settings |
 | `infra/postgres` | Creates one role and schema per service on first start |
 | `infra/aws` | The CloudFormation stack, the scripts that run on EC2, and release and setup scripts |
