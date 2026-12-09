@@ -230,9 +230,12 @@ function RateCardShown({
             aria-disabled={busy}
             onClick={() => answer(() => setWatchlist(id, true))}
           >
-            Want to watch
+            Add to watchlist
           </button>
         </div>
+        <p className="quiet rate-hint">
+          Haven't seen: skip it. Watchlist: skip it and save it for later.
+        </p>
         {failed && <p role="alert">That was not saved. Try again.</p>}
       </div>
     </article>

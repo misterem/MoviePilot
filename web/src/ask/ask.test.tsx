@@ -163,7 +163,7 @@ test("a pick can be saved for later", async () => {
   renderAsk();
   await ask("a 90s comedy");
   const [first] = await screen.findAllByRole("article");
-  fireEvent.click(within(first).getByRole("button", { name: "Want to watch" }));
+  fireEvent.click(within(first).getByRole("button", { name: "Add to watchlist" }));
   await vi.waitFor(() =>
     expect(requests.some((r) => r.method === "PUT" && r.path === `${UR}/me/watchlist/926`)).toBe(
       true,

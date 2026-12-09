@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAccount } from "./AccountProvider";
 import { Stars } from "./Stars";
+import { WatchlistButton } from "./WatchlistButton";
 
 /** Rate, change or remove a rating, and the watchlist, on the movie page. */
 export function MovieActions({ tmdbId }: { tmdbId: number }) {
@@ -53,15 +54,11 @@ export function MovieActions({ tmdbId }: { tmdbId: number }) {
           busy={busy}
           onChange={(n) => run(() => rate(tmdbId, n))}
         />
-        <button
-          type="button"
-          className="button"
-          aria-pressed={onWatchlist}
-          aria-disabled={busy}
-          onClick={() => !busy && run(() => setWatchlist(tmdbId, !onWatchlist))}
-        >
-          Want to watch
-        </button>
+        <WatchlistButton
+          onWatchlist={onWatchlist}
+          busy={busy}
+          onClick={() => run(() => setWatchlist(tmdbId, !onWatchlist))}
+        />
         {stars && (
           <button
             type="button"

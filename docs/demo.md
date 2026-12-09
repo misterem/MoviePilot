@@ -20,7 +20,7 @@ Staff use the deployed site themselves, then look at the repo. This is the order
 | Min | What | Show |
 |---|---|---|
 | 0–2 | The problem and the slice | Spec sections 1–2 and the architecture diagram (section 4): four services over HTTP, one schema each, one origin through Caddy |
-| 2–4 | Sign in and onboarding | A staff member signs in with Google in the private window and rates on **Rate**: the next movie adapts to their answers; "haven't seen" and "want to watch" |
+| 2–4 | Sign in and onboarding | A staff member signs in with Google in the private window and rates on **Rate**: the next movie adapts to their answers; "Haven't seen" and "Add to watchlist" |
 | 4–7 | For you | On the demo account: the list with match %, the method toggle (People like you / Predicted / Similar), the top pick's **Why you'll like it** naming their own ratings |
 | 7–9 | Movie page | Search a movie, open it: TMDB, IMDb and Metacritic scores, match %, Why you'll like it; rate it and see the list update |
 | 9–12 | Ask AI | "Something like Arrival but lighter, under 2 hours": Looking for, 3–5 picks with reasons; then Langfuse: the `what-should-i-watch` trace, its parse step, each Claude call with tokens and cost, each tool call with input and output |

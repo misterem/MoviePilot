@@ -416,7 +416,8 @@ main > [role="status"] {
   text-decoration: none;
 }
 
-.button[aria-pressed="true"] {
+.button[aria-pressed="true"],
+.button-on {
   border-color: var(--text);
   background: var(--text);
   color: var(--house);
@@ -716,7 +717,7 @@ h2 {
   max-width: 62ch;
 }
 
-/* The title link covers the whole card, as the grid's cards are links; Want to watch sits
+/* The title link covers the whole card, as the grid's cards are links; Add to watchlist sits
    above it. */
 .top-pick-link {
   text-decoration: none;
@@ -729,7 +730,7 @@ h2 {
   border-radius: var(--radius);
 }
 
-/* The link's ::after is the card, so this is any hover on the card except Want to watch. */
+/* The link's ::after is the card, so this is any hover on the card except Add to watchlist. */
 .top-pick-link:hover {
   color: var(--bulb);
 }

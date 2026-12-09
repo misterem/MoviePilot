@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useAccount } from "../account/AccountProvider";
 import { Progress } from "../account/Progress";
+import { WatchlistButton } from "../account/WatchlistButton";
 import { SignInPrompt } from "../account/SignInPrompt";
 import { RATINGS_FOR_A_LIST } from "../account/types";
 import { ApiError, sendJson } from "../api";
@@ -214,15 +215,7 @@ function AskPick({ pick }: { pick: Pick }) {
           <p className="ask-pick-reason">{pick.reason}</p>
         </div>
         <div className="movie-actions-row">
-          <button
-            type="button"
-            className="button"
-            aria-pressed={onWatchlist}
-            aria-disabled={busy}
-            onClick={toggle}
-          >
-            Want to watch
-          </button>
+          <WatchlistButton onWatchlist={onWatchlist} busy={busy} onClick={toggle} />
         </div>
         {failed && <p role="alert">That was not saved. Try again.</p>}
       </div>

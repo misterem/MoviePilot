@@ -10,6 +10,7 @@ import { MatchTicket } from "../recommendations/Match";
 import { METHODS, methodQuery, useMatchMethod } from "../recommendations/method";
 import { MethodToggle, shownMethod } from "../recommendations/MethodToggle";
 import { WhyYoullLikeIt } from "../recommendations/WhyYoullLikeIt";
+import { WatchlistButton } from "./WatchlistButton";
 import {
   RECOMMENDER,
   type Match,
@@ -152,7 +153,7 @@ function ListProblem({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-/** The best match, large: ticket, title, facts, scores and Want to watch. Like the other
+/** The best match, large: ticket, title, facts, scores and Add to watchlist. Like the other
  * cards, a click anywhere on it opens the movie: its title link covers the card (CSS). */
 function TopPick({ movie, match }: { movie: MovieSummary; match: Match }) {
   const { answers, setWatchlist } = useAccount();
@@ -201,15 +202,7 @@ function TopPick({ movie, match }: { movie: MovieSummary; match: Match }) {
           <Score name="Metacritic" value={detail?.metacritic?.toString() ?? MISSING} />
         </dl>
         <div className="movie-actions-row">
-          <button
-            type="button"
-            className="button"
-            aria-pressed={onWatchlist}
-            aria-disabled={busy}
-            onClick={toggle}
-          >
-            Want to watch
-          </button>
+          <WatchlistButton onWatchlist={onWatchlist} busy={busy} onClick={toggle} />
         </div>
         {failed && <p role="alert">That was not saved. Try again.</p>}
       </div>
