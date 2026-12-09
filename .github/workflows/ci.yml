@@ -36,11 +36,29 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The main flow in a browser, on a test stack with Google and Bedrock faked (scripts/e2e.sh).
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - run: scripts/e2e.sh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
+
   infra:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck infra/aws/*.sh infra/aws/ec2/*.sh infra/postgres/init.sh
+      - run: shellcheck infra/aws/*.sh infra/aws/ec2/*.sh infra/postgres/init.sh scripts/*.sh
       - uses: astral-sh/setup-uv@v10.4.1
       - run: uv run --only-dev cfn-lint infra/aws/moviepilot.yaml
       - name: Caddyfile, locally and with a domain
