@@ -204,6 +204,7 @@ test("after trying again, the movie page continues at the title", async () => {
 test("an id that is not a number is never requested", () => {
   renderAt("/movies/..%2Fgenres");
   expect(screen.getByRole("heading", { name: "Movie not found" })).toBeTruthy();
+  expect(document.title).toBe("Movie not found | MoviePilot");
   expect(requests.filter((url) => url.pathname.startsWith("/api/catalog"))).toEqual([]);
 });
 

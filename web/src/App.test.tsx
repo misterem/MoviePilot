@@ -36,9 +36,17 @@ test("moving to another page works when scrollTo returns a promise, as in newer 
   expect(await screen.findByRole("heading", { name: "Status" })).toBeTruthy();
 });
 
-test("an unknown path shows a not-found page", () => {
+test("an unknown path shows a not-found page with a way back and a tab title", () => {
   renderAt("/nope");
   expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
+  expect(within(screen.getByRole("main")).getByRole("link", { name: "Browse movies" })).toBeTruthy();
+  expect(document.title).toBe("Page not found | MoviePilot");
+});
+
+test("the status page has a tab title", () => {
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 200 })));
+  renderAt("/status");
+  expect(document.title).toBe("Status | MoviePilot");
 });
 
 test("the status page shows which service is down", async () => {

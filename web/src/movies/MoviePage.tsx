@@ -17,6 +17,7 @@ export function MoviePage() {
 }
 
 function MovieNotFound() {
+  usePageTitle("Movie not found");
   return (
     <>
       <h1>Movie not found</h1>
