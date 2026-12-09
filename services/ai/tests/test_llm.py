@@ -7,7 +7,14 @@ import httpx2
 import pytest
 
 from ai.clients import TIMEOUT
-from ai.llm import MAX_RETRIES, TIMEOUT_SECONDS, BedrockExplainer, ExplanationUnavailable
+from ai.llm import (
+    MAX_RETRIES,
+    TIMEOUT_SECONDS,
+    BedrockChat,
+    BedrockExplainer,
+    ChatUnavailable,
+    ExplanationUnavailable,
+)
 from ai.tracing import LangfuseTracer, NoTracer, make_tracer
 
 
@@ -107,3 +114,29 @@ def test_a_request_ends_before_the_page_stops_waiting(monkeypatch):
     services = 2 * (TIMEOUT.connect + TIMEOUT.read)
     bedrock = TIMEOUT_SECONDS * (1 + MAX_RETRIES)
     assert services + bedrock < PAGE_WAIT_SECONDS
+
+
+def chat_answering(stop_reason: str, content: list):
+    message = SimpleNamespace(content=content, stop_reason=stop_reason)
+    chat = BedrockChat("anthropic.claude-haiku-4-5", "us-east-1")
+    chat._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **_: message))
+    return chat
+
+
+def test_the_chat_returns_text_and_tool_calls_as_plain_data():
+    content = [
+        SimpleNamespace(type="text", text="Looking."),
+        SimpleNamespace(type="tool_use", id="t1", name="search_movies", input={"query": "x"}),
+    ]
+    reply = chat_answering("tool_use", content).create("s", [], [], {"type": "any"}, 5)
+    assert reply.content == [
+        {"type": "text", "text": "Looking."},
+        {"type": "tool_use", "id": "t1", "name": "search_movies", "input": {"query": "x"}},
+    ]
+
+
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "refusal"])
+def test_a_cut_off_or_refused_chat_answer_is_no_answer(stop_reason):
+    chat = chat_answering(stop_reason, [])
+    with pytest.raises(ChatUnavailable):
+        chat.create("s", [], [], {"type": "any"}, 5)

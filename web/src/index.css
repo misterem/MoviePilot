@@ -6,6 +6,8 @@
   --text: #f3ecf6;
   --quiet: #b9a6c4;
   --bulb: #ffc857;
+  /* What AI writes or does for the user: the sparkle, and the "why" headings. */
+  --ai: #c9b3ff;
   --body-font: "Sofia Sans Variable", system-ui, sans-serif;
   --title-font: "Sofia Sans Extra Condensed Variable", "Arial Narrow", sans-serif;
   --radius: 6px;
@@ -746,12 +748,13 @@ h2 {
   z-index: 1;
 }
 
-/* "Why you'll like it": plain text, not yellow; it explains, it is not a score. */
+/* "Why you'll like it": lilac (--ai), not yellow; AI wrote it, it is not a score. */
 .why-title {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   margin: 0;
+  color: var(--ai);
   font-size: 1.125rem;
   font-weight: 700;
 }
@@ -853,5 +856,147 @@ h2 {
 
   .movie .poster {
     width: min(240px, 100%);
+  }
+}
+
+/* Ask: "What should I watch?" */
+.ask-form {
+  margin-top: 1.25rem;
+}
+
+.ask-form .search-field {
+  min-height: 3.5rem;
+}
+
+.ask-button {
+  min-height: 3.5rem;
+  background: var(--text);
+  color: var(--house);
+}
+
+.ask-button:hover {
+  border-color: var(--text);
+}
+
+.ask-summary {
+  margin: 0.875rem 0 0;
+}
+
+.ask-picks {
+  display: grid;
+  gap: 1.75rem;
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.75rem;
+}
+
+.ask-pick .poster {
+  flex: none;
+  width: 140px;
+}
+
+.ask-pick-loading .poster {
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.ask-pick-loading .why-loading {
+  flex: 1 1 20rem;
+}
+
+.ask-pick-text {
+  display: flex;
+  flex: 1 1 26rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.ask-pick-text p {
+  margin: 0;
+}
+
+.ask-pick-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+
+.ask-pick-title {
+  margin: 0;
+  font: 800 2.5rem/1 var(--title-font);
+  overflow-wrap: anywhere;
+}
+
+.ask-pick-title a {
+  text-decoration: none;
+}
+
+.ask-pick-title a:hover {
+  color: var(--bulb);
+}
+
+.ask-pick-reason {
+  max-width: 64ch;
+}
+
+/* AI marks: the Ask link, the Ask button and each pick's reason. */
+.nav-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nav-sparkle {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: var(--ai);
+}
+
+.ask-intro {
+  margin: -0.5rem 0 0;
+}
+
+.ask-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ask-sparkle {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: #5b3f8a;
+}
+
+.ask-button[aria-disabled="true"] .ask-sparkle {
+  animation: why-pulse 1.4s ease-in-out infinite;
+}
+
+.ask-why-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.15rem;
+  color: var(--ai);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-button[aria-disabled="true"] .ask-sparkle {
+    animation: none;
   }
 }

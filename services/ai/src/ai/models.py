@@ -38,3 +38,15 @@ class ExplanationUsage(Base):
     # The start of the hour.
     hour: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     made: Mapped[int] = mapped_column(Integer)
+
+
+class AgentUsage(Base):
+    """How many "What should I watch?" requests a user made in one clock hour, failed ones
+    too. Counted like ExplanationUsage."""
+
+    __tablename__ = "agent_usage"
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    # The start of the hour.
+    hour: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    made: Mapped[int] = mapped_column(Integer)

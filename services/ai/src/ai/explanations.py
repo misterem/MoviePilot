@@ -10,7 +10,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.security import APIKeyCookie
 from pydantic import BaseModel, Field
-from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -19,6 +18,7 @@ from moviepilot_common import ProblemError, sessions
 from .llm import ExplanationUnavailable
 from .models import Explanation, ExplanationUsage
 from .prompt import PROMPT_VERSION, SYSTEM, as_lines, grounding_key, prompt_facts, user_message
+from .usage import count_a_call
 
 MAX_ID = 2**31 - 1
 TRACE_NAME = "why-youll-like-it"
@@ -150,19 +150,8 @@ def explain(
 
 
 def _count_a_call(session: Session, user_id: int, per_hour: int) -> None:
-    """Caps what one user can spend on Bedrock: counts this call, failed or not, in the user's
-    row for this hour. Adding one and reading the total is one statement, so requests at the
-    same time each get their own number. Cached explanations do not count."""
-    made = session.scalar(
-        insert(ExplanationUsage)
-        .values(user_id=user_id, hour=func.date_trunc("hour", func.now()), made=1)
-        .on_conflict_do_update(
-            index_elements=["user_id", "hour"], set_={"made": ExplanationUsage.made + 1}
-        )
-        .returning(ExplanationUsage.made)
-    )
-    session.commit()
-    if made > per_hour:
+    """Caps what one user can spend on Bedrock. Cached explanations do not count."""
+    if count_a_call(session, ExplanationUsage, user_id) > per_hour:
         raise ProblemError(
             429,
             "too_many_explanations",

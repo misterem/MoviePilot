@@ -5,8 +5,10 @@ import { AccountProvider } from "./account/AccountProvider";
 import { ForYouPage } from "./account/ForYouPage";
 import { MyMoviesPage } from "./account/MyMoviesPage";
 import { RatePage } from "./account/RatePage";
+import { AskPage } from "./ask/AskPage";
 import { BrowsePage } from "./movies/BrowsePage";
 import { MoviePage } from "./movies/MoviePage";
+import { Sparkle } from "./Sparkle";
 import { StatusPage } from "./StatusPage";
 
 export function App() {
@@ -28,7 +30,10 @@ export function App() {
               For you
             </NavLink>
             <NavLink to="/browse">Browse</NavLink>
-            <NavLink to="/ask">Ask</NavLink>
+            <NavLink to="/ask" className="nav-ai">
+              <Sparkle className="nav-sparkle" />
+              Ask AI
+            </NavLink>
             <NavLink to="/rate">Rate</NavLink>
           </nav>
           <AccountMenu />
@@ -38,7 +43,7 @@ export function App() {
             <Route path="/" element={<ForYouPage />} />
             <Route path="/browse" element={<BrowsePage />} />
             <Route path="/movies/:id" element={<MoviePage />} />
-            <Route path="/ask" element={<Placeholder title="Ask" />} />
+            <Route path="/ask" element={<AskPage />} />
             <Route path="/rate" element={<RatePage />} />
             <Route path="/me" element={<MyMoviesPage />} />
             <Route path="/status" element={<StatusPage />} />
@@ -51,14 +56,5 @@ export function App() {
         </footer>
       </div>
     </AccountProvider>
-  );
-}
-
-function Placeholder({ title }: { title: string }) {
-  return (
-    <>
-      <h1>{title}</h1>
-      <p>Coming soon.</p>
-    </>
   );
 }

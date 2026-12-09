@@ -44,6 +44,12 @@ class MovieDetail(MovieSummary):
     metacritic: int | None
 
 
+class MovieIds(BaseModel):
+    """Most voted first."""
+
+    ids: list[int]
+
+
 class MoviePage(BaseModel):
     items: list[MovieSummary]
     total: int
@@ -112,6 +118,38 @@ def _ordered(movies: Select[tuple[Movie]], sort: Sort) -> Select[tuple[Movie]]:
         movies = movies.order_by(Movie.imdb_rating.desc().nulls_last())
     # The id makes the order stable. Pages can still overlap if a score changes in between.
     return movies.order_by(Movie.tmdb_votes.desc(), Movie.tmdb_id)
+
+
+GenreList = Annotated[
+    list[Annotated[str, Field(max_length=100, pattern=r"^[^\x00]*$")]], Query(max_length=30)
+]
+
+
+@router.get("/movies/ids")
+def movie_ids(
+    session: SessionDep,
+    genres: Annotated[GenreList, Query(description="Any of these genres")] = [],  # noqa: B006
+    exclude_genres: Annotated[GenreList, Query(description="None of these genres")] = [],  # noqa: B006
+    min_year: Annotated[int | None, Query(ge=1870, le=2100)] = None,
+    max_year: Annotated[int | None, Query(ge=1870, le=2100)] = None,
+    max_runtime: Annotated[int | None, Query(ge=1, le=1000, description="Minutes")] = None,
+) -> MovieIds:
+    """Every movie that passes the filters: the agent's candidates, ranked by the recommender.
+    A movie whose year or runtime is unknown fails a filter on it."""
+    matches = select(Movie.tmdb_id)
+    if genres:
+        matches = matches.where(Movie.genres.overlap(genres))
+    if exclude_genres:
+        matches = matches.where(~Movie.genres.overlap(exclude_genres))
+    if min_year is not None:
+        matches = matches.where(Movie.year >= min_year)
+    if max_year is not None:
+        matches = matches.where(Movie.year <= max_year)
+    if max_runtime is not None:
+        matches = matches.where(Movie.runtime <= max_runtime)
+    return MovieIds(
+        ids=list(session.scalars(matches.order_by(Movie.tmdb_votes.desc(), Movie.tmdb_id)))
+    )
 
 
 @router.get("/movies/{tmdb_id}")

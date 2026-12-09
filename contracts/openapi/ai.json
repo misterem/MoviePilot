@@ -114,10 +114,146 @@
           }
         }
       }
+    },
+    "/agent/ask": {
+      "post": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Ask",
+        "description": "Picks for a request in plain words, e.g. \"like Arrival but lighter, under 2 h\".",
+        "operationId": "ask_agent_ask_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "409": {
+            "description": "Fewer than 10 ratings"
+          },
+          "422": {
+            "description": "Too short or long, or not about movies"
+          },
+          "429": {
+            "description": "Too many requests in the last hour"
+          },
+          "503": {
+            "description": "Bedrock or users-ratings is unavailable"
+          },
+          "504": {
+            "description": "No answer within the time limit"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "AskIn": {
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Request",
+            "examples": [
+              "Like Arrival but lighter"
+            ]
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "collaborative",
+                  "predicted",
+                  "similarity"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method",
+            "description": "The match % method; left out, the recommender's default"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "title": "AskIn"
+      },
+      "AskOut": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "What the request was taken to mean (\"Looking for: ...\")"
+          },
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/Pick"
+            },
+            "type": "array",
+            "title": "Picks",
+            "description": "Best first; empty if nothing fits"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method",
+            "description": "The match % method used"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "picks",
+          "method"
+        ],
+        "title": "AskOut"
+      },
       "ExplanationOut": {
         "properties": {
           "tmdb_id": {
@@ -163,6 +299,70 @@
           "status"
         ],
         "title": "Health"
+      },
+      "Pick": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "poster_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Path"
+          },
+          "match_pct": {
+            "type": "integer",
+            "title": "Match Pct"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "title",
+          "year",
+          "runtime",
+          "poster_path",
+          "match_pct",
+          "reason"
+        ],
+        "title": "Pick"
       },
       "FieldError": {
         "properties": {

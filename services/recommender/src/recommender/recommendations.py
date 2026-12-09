@@ -5,7 +5,7 @@ from typing import Annotated
 
 import numpy as np
 from fastapi import APIRouter, Depends, Path, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import exists, select
 
 from moviepilot_common import ProblemError
@@ -23,6 +23,8 @@ router = APIRouter(prefix="/recommendations/{user_id}", tags=["recommendations"]
 RATINGS_FOR_A_LIST = 10
 # Onboarding asks about the most popular unanswered movies: people have likely seen them.
 POOL_SIZE = 1000
+# Ranking with `like`: how many of the given movies most like those are kept.
+LIKE_POOL = 50
 
 
 # Left out, it is None (a query string cannot say "null", so the contract shows only the names).
@@ -65,6 +67,30 @@ class NeighbourList(BaseModel):
 
     tmdb_id: int
     items: list[Neighbour]
+
+
+class RankRequest(BaseModel):
+    ids: list[Annotated[int, Field(ge=1, le=MAX_ID)]] = Field(
+        min_length=1, max_length=10_000, description="The movies to rank, e.g. a catalog filter's"
+    )
+    like: list[Annotated[int, Field(ge=1, le=MAX_ID)]] = Field(
+        default=[],
+        max_length=3,
+        description=f"Keep only the {LIKE_POOL} given movies most like these, by embedding",
+    )
+    limit: int = Field(default=10, ge=1, le=30)
+
+
+class RankedMatch(Match):
+    # With `like`: cosine similarity to those movies, -1 to 1.
+    similarity: float | None
+
+
+class RankedList(BaseModel):
+    """Best match first. Rated movies and the `like` movies are left out."""
+
+    items: list[RankedMatch]
+    method: Method
 
 
 class ToRate(BaseModel):
@@ -224,6 +250,77 @@ def neighbours(
     if disliked and disliked[0].similarity > liked[-1].similarity:
         liked.append(disliked[0])
     return NeighbourList(tmdb_id=tmdb_id, items=liked)
+
+
+@router.post(
+    "/rank",
+    responses={
+        404: {"description": "None of the `like` movies has an embedding"},
+        409: {"description": "Fewer than 10 ratings"},
+        503: {
+            "description": "No embeddings yet, none for the rated movies, no list yet, or the"
+            " collaborative method's model is not loaded"
+        },
+    },
+)
+def rank(
+    user_id: OwnUserId,
+    body: RankRequest,
+    session: SessionDep,
+    method: MethodQuery = None,  # type: ignore[assignment]
+) -> RankedList:
+    """The given movies by the user's match: what the "What should I watch?" agent asks for,
+    after filtering the catalog."""
+    profile = _profile_with_a_list(session, user_id)
+    method = _resolve(method)
+    left_out = {int(tmdb_id) for tmdb_id in profile.ratings} | set(body.like)
+    candidates = [tmdb_id for tmdb_id in dict.fromkeys(body.ids) if tmdb_id not in left_out]
+    similarity: dict[int, float] = {}
+    if body.like:
+        similarity = _most_like(session, body.like, candidates)
+        candidates = list(similarity)
+    rows = session.scalars(
+        select(Recommendation)
+        .where(
+            Recommendation.user_id == user_id,
+            Recommendation.method == method,
+            Recommendation.tmdb_id.in_(candidates),
+        )
+        .order_by(Recommendation.rank)
+        .limit(body.limit)
+    ).all()
+    if not rows:
+        _require_list(session, user_id, method)
+    return RankedList(
+        items=[
+            RankedMatch(
+                tmdb_id=r.tmdb_id,
+                match_pct=r.match_pct,
+                method=method,
+                similarity=similarity.get(r.tmdb_id),
+            )
+            for r in rows
+        ],
+        method=method,
+    )
+
+
+def _most_like(session: SessionDep, like: list[int], candidates: list[int]) -> dict[int, float]:
+    """{tmdb_id: similarity} of the LIKE_POOL candidates most like the `like` movies: cosine
+    similarity to the mean of their centered vectors."""
+    ids, matrix = catalog_vectors(session)
+    row = {int(movie): i for i, movie in enumerate(ids)}
+    seeds = [row[movie] for movie in like if movie in row]
+    if not seeds:
+        raise ProblemError(404, "movie_not_found", "This movie has no embedding")
+    seed = matrix[seeds].mean(axis=0)
+    seed /= np.linalg.norm(seed) or 1.0
+    known = [movie for movie in candidates if movie in row]
+    if not known:
+        return {}
+    scores = matrix[[row[movie] for movie in known]] @ seed
+    best = sorted(zip(known, scores, strict=True), key=lambda pair: (-pair[1], pair[0]))
+    return {movie: round(float(score), 4) for movie, score in best[:LIKE_POOL]}
 
 
 @router.get("/to-rate")

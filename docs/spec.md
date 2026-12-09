@@ -17,7 +17,7 @@
 2. **Onboarding (adaptive):** start with a few well-known movies. After each answer, the next movies to rate come from the recommender, chosen using what you've answered so far (likely seen, and informative about your taste), not at random: among the 1,000 most popular movies not yet answered, each pick is well known but unlike the movies already answered or picked; once the user has a rating and the v2 model is loaded, the picks are instead the well-known movies v2 predicts they rate highest (see v2 below). Options per movie: 1–5 ★, "haven't seen", "want to watch". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
 3. **For you:** ranked list with match %, IMDb/Metacritic scores; the top pick (and every movie page) says *Why you'll like it*. A toggle picks the method behind the list and its match %: "People like you" (v2, the default while its model is loaded), predicted rating or similarity. The browser remembers it, and the movie page follows it.
 4. **Movie page:** details + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
-5. **Ask bar:** "something like Arrival but lighter, under 2h" → agent → 3–5 picks with reasons.
+5. **Ask:** "something like Arrival but lighter, under 2h" → agent → what it understood ("Looking for: …") and 3–5 picks, each with match %, a reason and Want to watch. Needs sign-in and 10 ratings.
 
 ```mermaid
 sequenceDiagram
@@ -52,9 +52,14 @@ sequenceDiagram
   Note over U,AI: 3. Ask the agent
   U->>W: "like Arrival, but lighter"
   W->>AI: POST /agent/ask
-  AI->>C: search_movies
-  AI->>Rec: get_recommendations(filters)
-  AI->>AI: explain_match (RAG)
+  AI->>R: GET /me/movies (needs 10 ratings)
+  AI->>AI: parse into constraints (Claude)
+  loop agent turns, until it answers
+    AI->>C: search_movies, get_taste_profile
+    AI->>C: get_recommendations: GET /movies/ids?filters
+    AI->>Rec: POST /recommendations/{user}/rank
+    AI->>Rec: explain_match: .../neighbours
+  end
   AI-->>W: 3–5 picks with reasons
 ```
 
@@ -83,7 +88,7 @@ flowchart LR
 | **users-ratings** | Google sign-in, our JWT, ratings, watchlist, "haven't seen" answers; asks the recommender to recompute after each rating | `users`, `ratings`, `watchlist`, `not_seen` |
 | **catalog** | Movie search/details from its own tables; a seed command fetches and refreshes TMDB data; hands out OMDB calls within the daily limit and stores the scores | `movies`, `omdb_usage`; TMDB client |
 | **recommender** | Movie embeddings (embed job), taste profile, match %, ranked recommendations and the rate feed; trains v2 offline (train job). **One API for every method and model version** | `movie_vectors`, `taste_profiles`, `recommendations`; the v2 model file (S3) |
-| **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache; Claude client |
+| **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache, `explanation_usage`, `agent_usage`; Claude client |
 
 Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`. Because Caddy forwards every path, calls between services and from jobs carry a shared secret (`INTERNAL_SECRET`, `ENRICHER_SECRET`), and a user's own data is only under `/me`, taken from the session cookie.
 
@@ -102,7 +107,17 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 
 **AI features:**
 - **Why you'll like it (RAG):** retrieve the user's rated movies nearest to the target by embedding (up to 3 rated 4–5 ★, plus the nearest 1–2 ★ one if it is closer than those; `GET /recommendations/{user}/movies/{id}/neighbours`, called with the user's cookie), and the target's text from catalog (genres, director, cast, overview), into Claude Haiku 4.5 on Bedrock → 2 sentences naming the rated movies, each in a `<point>` tag; stored one per line and shown as 2 bullets under a sparkle icon. Made when shown, cached per (user, movie, hash of model + prompt + grounding): a new rating makes a new one only if it changes what it is based on. At most 30 calls to Claude per user per clock hour, failed ones included (`429`); counted with one atomic upsert, so parallel requests cannot get past it, and no database connection is held while Claude writes. Bedrock gets one 4 s try, so the request ends within the page's 10 s wait; catalog's movies are fetched at the same time. Each request is one Langfuse trace `why-youll-like-it` (input the movie, output the text; metadata cached, based on, model, prompt version, with an error level when Bedrock fails): two retriever steps, then the Claude call as a generation traced by the Anthropic SDK (prompt, answer, model, tokens; Langfuse prices them).
-- **What should I watch? (LangGraph agent):** parse the request into constraints → tools `search_movies`, `get_taste_profile`, `get_recommendations(filters)`, `explain_match` → 3–5 picks. Later: the same tools exposed via **MCP**.
+- **What should I watch? (LangGraph agent, `POST /agent/ask`):** a graph of four nodes, each Claude call made with the Anthropic SDK's tool use (Claude Haiku 4.5 on Bedrock, the same client set-up as above):
+  - **parse:** Claude must call `set_constraints`: movies named as examples, genres to include and exclude (a mood becomes exclusions: "lighter" rules out Horror, War, Thriller and Crime), years, maximum runtime, mood, a one-line summary shown as "Looking for: …", and whether the request is about movies at all (if not, `422 not_a_movie_request`).
+  - **agent ⇄ tools:** Claude gets the constraints and must call a tool every turn; the tools of one turn run at the same time, as the user (their session cookie):
+    - `search_movies(query)`: catalog `GET /movies?query=`, to find the id of a movie named.
+    - `get_taste_profile()`: the user's 4–5 ★ and 1–2 ★ movies with their stars (users-ratings `GET /me/movies`, titles from catalog).
+    - `get_recommendations(genres, exclude_genres, min_year, max_year, max_runtime, like, limit)`: catalog `GET /movies/ids` returns every movie that passes the filters; the recommender's `POST /recommendations/{user}/rank` orders them by the user's match % (the method picked on For you), leaving out rated ones. With `like`, it first keeps the 50 most like those movies by embedding. Each with its facts and match %.
+    - `explain_match(tmdb_id)`: the user's rated movies most like it, with their stars (the neighbours "Why you'll like it" uses). Claude writes each reason from these, in its answer, so there is no Claude call per pick.
+    - `answer(picks)`: ends the loop.
+  - **finish:** keeps only picks that `get_recommendations` returned, each once, at most 5.
+
+  **Time (NFR3):** the request has 13 s, loading the user's ratings included. Each Claude call gets the time left (at most 8 s; parsing at most 5 s) and one try; a turn's tools stop waiting when only the 4 s kept for the answer are left (a call still running is reported to Claude as timed out); with under 4 s left, or on the 6th turn, Claude must answer. If the answer does not come (out of time, Bedrock fails, or no pick from the movies found), the 3 best matches that `get_recommendations` found are given, with a plain reason, and the trace gets a warning; with none found, out of time is `504 agent_timeout`. Usually 4 Claude calls, 6–8 s, about $0.02. **Limits:** sign-in and 10 ratings (checked before any Claude call, `409 need_more_ratings`); 30 requests per user per clock hour (`ASKS_PER_HOUR`), failed ones included (`429 too_many_requests`, counted like explanations); 3–200 characters. Bedrock down is `503 agent_unavailable`; a tool that fails is reported to Claude, which can go on without it, but if no recommendation could be fetched at all the answer is `503 agent_unavailable`, not an empty list (an empty list means no movie passes the filters). Claude's output is checked leniently: an unknown genre, a 4th title or a malformed pick is left out, not a failed request. **Langfuse:** one trace `what-should-i-watch` of type agent per request (input the request, output the summary and picks; metadata model, turns, seconds), with `parse-request`, each Claude call as a generation and each tool call as a tool observation (input and output); an error level for timeouts and Bedrock failures. Later: the same tools exposed via **MCP**.
 
 ## 5. Requirements
 | # | Functional |
@@ -118,7 +133,7 @@ Rules: one Postgres (a container on EC2) with **a schema per service**. A servic
 | # | Non-functional |
 |---|---|
 | NFR1 | Errors use RFC 7807 `application/problem+json` with a stable `type` code |
-| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock or ai down → list still shown, explanation left out; < 10 ratings → `409 need_more_ratings`; no embedding for any rated movie → `503 profile_not_ready`; v2 model file missing → v1 is the default, `503 model_missing` for collaborative |
+| NFR2 | Degrade, don't fail: TMDB down → no effect, the site reads only stored data; OMDB missing → scores shown as "—"; Bedrock or ai down → list still shown, explanation left out, Ask says it has no answer right now; < 10 ratings → `409 need_more_ratings`; no embedding for any rated movie → `503 profile_not_ready`; v2 model file missing → v1 is the default, `503 model_missing` for collaborative |
 | NFR3 | `GET /recommendations` p95 < 500 ms (precomputed); agent answer < 15 s |
 | NFR4 | OMDB ≤ 1,000 calls per UTC day: runs reserve calls in catalog before making them, 980 a day (20 are kept for a run that crosses midnight). TMDB data stored, refreshed by re-running the seed |
 | NFR5 | Every LLM call traced in Langfuse (prompt, output, latency, cost) |
@@ -151,6 +166,7 @@ erDiagram
 | taste_profile | user_id, ratings (all, as last sent), rating_count, ratings_as_of (when users-ratings read them; an older recompute is ignored), vector, version, updated_at |
 | explanation | user_id, tmdb_id, grounding_key, text, based_on[], model, created_at — PK (user_id, tmdb_id, grounding_key). Owned by ai |
 | explanation_usage | user_id, hour, made — PK (user_id, hour). Calls to Claude per clock hour, for the limit. Owned by ai |
+| agent_usage | user_id, hour, made — PK (user_id, hour). Agent requests per clock hour, for the limit. Owned by ai |
 | recommendation | user_id, method, tmdb_id, match_pct, rank (1 = best in that method's list; the list is sorted by it), model_version, computed_at. One row per movie and method, rated ones included, so any movie page has a match |
 
 Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieLens 32M (ends October 2023). OMDB scores fill in over ≥ 6 days; runs missed while EC2 is off resume later.
@@ -208,7 +224,7 @@ flowchart TB
 | Service | Each API against a real Postgres; TMDB/OMDB/Google mocked; rating saved when the recommender is down | pytest + testcontainers, httpx mock transport |
 | AWS mocks | OMDB Lambda config from SSM; backup and restore scripts against a real Postgres with S3 faked; the model file copy from S3 | moto |
 | Recovery | Stop/start EC2 and restore an S3 backup into an empty database, checked before demo day | manual checklist |
-| LLM | Bedrock stubbed with a fake LLM; assert the agent calls the right tools for fixed prompts | LangChain fake chat model |
+| LLM | Bedrock stubbed with a fake; for fixed prompts, a scripted fake model's tool calls must reach the right services with the right filters, and the results must come back to it | pytest, a scripted fake with the Bedrock client's interface |
 | Contract | Responses match `contracts/openapi/*.json` | schemathesis |
 | Model quality | v1 vs v2 on a MovieLens holdout (RMSE, precision@10); v2 saved only if it wins. CI trains on a small fixture | train job |
 | UI | Components + one end-to-end run of the main flow (fake sign-in, test environment only) | Vitest, Playwright |
@@ -221,6 +237,7 @@ CI (GitHub Actions, every PR): ruff + tests for every service + UI build; shellc
 | Service split | 4 Python services | 2 services (monolith); TS + Python (two toolchains) |
 | Recommender | v1 content-based → v2 MovieLens MF, same API | CF on our own users only (cold start: too few users) |
 | AI | Agent + RAG explanations | Generic chat (side feature, not a user need) |
+| Agent | LangGraph graph whose nodes call Claude's tool use through the Anthropic SDK (the same client and tracing as explanations); catalog filters, the recommender ranks | LangChain chat models and a prebuilt ReAct agent (a second client and tracing path); filters in the recommender (it would need catalog's movie facts) |
 | LLM | Claude (Haiku 4.5) + Titan on Bedrock | Anthropic API, OpenAI; Haiku 5.5 (not enabled for the account) |
 | Auth | Google sign-in + our JWT in an HttpOnly cookie | Own passwords; Cognito (both more work); JWT in `localStorage` (readable by injected scripts) |
 | Profile update | Direct HTTP call | SQS (not needed at this traffic) |
