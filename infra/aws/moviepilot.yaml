@@ -234,7 +234,7 @@ Resources:
       InstanceType: !Ref InstanceType
       AvailabilityZone: !Ref AvailabilityZone
       IamInstanceProfile: !Ref InstanceProfile
-      SecurityGroupIds: [!GetAtt WebSecurityGroup.GroupId, !GetAtt OriginSecurityGroup.GroupId]
+      SecurityGroupIds: [!GetAtt WebSecurityGroup.GroupId]
       MetadataOptions:
         HttpTokens: required
         # 1: containers cannot reach the instance's credentials.
@@ -365,17 +365,20 @@ Resources:
         - {Key: Name, Value: moviepilot}
         - {Key: Project, Value: moviepilot}
 
-  OriginSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
+  # A rule of moviepilot-web, not a group of its own: changing the instance's groups through the
+  # stack may replace the instance. CloudFront's prefix list counts as ~55 of the group's 60 rules.
+  CloudFrontIngress:
+    Type: AWS::EC2::SecurityGroupIngress
     Properties:
-      GroupName: moviepilot-origin
-      GroupDescription: MoviePilot - the service ports, from CloudFront only
-      SecurityGroupIngress:
-        # users-ratings 8001, catalog 8002, recommender 8003, ai 8004 (infra/aws/compose.prod.yaml).
-        # Any CloudFront distribution comes from these addresses: the services also check that a
-        # request carries our secret header (ORIGIN_SECRET).
-        - {IpProtocol: tcp, FromPort: 8001, ToPort: 8004, SourcePrefixListId: !Ref CloudFrontPrefixList, Description: CloudFront to the services}
-      Tags: [{Key: Project, Value: moviepilot}]
+      GroupId: !GetAtt WebSecurityGroup.GroupId
+      # users-ratings 8001, catalog 8002, recommender 8003, ai 8004 (infra/aws/compose.prod.yaml).
+      # Any CloudFront distribution comes from these addresses, so the services also check that a
+      # request carries our secret header (ORIGIN_SECRET).
+      IpProtocol: tcp
+      FromPort: 8001
+      ToPort: 8004
+      SourcePrefixListId: !Ref CloudFrontPrefixList
+      Description: CloudFront to the services
 
   # ---------- HTTPS front: CloudFront, the UI in S3 ----------
   Certificate:
@@ -536,7 +539,7 @@ Resources:
             S3OriginConfig: {OriginAccessIdentity: ""}
           - Id: users-ratings
             # The Elastic IP's public DNS name. Plain HTTP; the ports are open only to CloudFront
-            # (OriginSecurityGroup), and the secret header shows the request came through ours.
+            # (CloudFrontIngress), and the secret header shows the request came through ours.
             DomainName: !Sub
               - ec2-${Dashed}.compute-1.amazonaws.com
               - Dashed: !Join ["-", !Split [".", !Ref ElasticIp]]
