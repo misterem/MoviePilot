@@ -41,15 +41,17 @@ class RecommenderClient:
         *,
         like: list[int] | None = None,
         limit: int = 10,
+        based_on: int = 0,
         method: str | None = None,
     ) -> list[dict]:
-        """These movies by the user's match, best first: [{tmdb_id, match_pct, similarity}].
-        With `like`, only those most like these movies."""
+        """These movies by the user's match, best first: [{tmdb_id, match_pct, similarity,
+        based_on}]. With `like`, only those most like these movies; with `based_on`, each
+        comes with that many of the user's rated movies most like it."""
         try:
             response = self._client.post(
                 f"/recommendations/{user_id}/rank",
                 params={"method": method} if method else None,
-                json={"ids": ids, "like": like or [], "limit": limit},
+                json={"ids": ids, "like": like or [], "limit": limit, "based_on": based_on},
                 headers={"Cookie": f"{sessions.COOKIE}={session_token}"},
             )
         except httpx2.HTTPError as error:

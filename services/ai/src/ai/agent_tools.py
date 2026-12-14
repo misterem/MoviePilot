@@ -5,12 +5,13 @@ check what it sends back."""
 import contextvars
 import json
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from moviepilot_common import ProblemError
 
@@ -28,44 +29,50 @@ Genre = Literal[
 GENRES = set(get_args(Genre))
 Year = Field(default=None, ge=1870, le=2100)
 TmdbId = Annotated[int, Field(ge=1, le=2**31 - 1)]
+Language = Annotated[str, Field(pattern=r"^[a-z]{2}$", description="ISO 639-1, e.g. ja")]
 # Tool calls run at the same time; more in one turn are refused.
 MAX_CALLS_PER_TURN = 8
 OVERVIEW_CHARS = 300
+# With each recommended movie, this many of the user's rated movies most like it.
+BASED_ON = 3
 LIKED_SHOWN, DISLIKED_SHOWN = 12, 5
 
 
-class SearchMovies(BaseModel):
+class ToolInput(BaseModel):
+    # A field that does not exist is an error Claude sees, not a filter silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
+
+class SearchMovies(ToolInput):
     """Find movies by title, to get the id of a movie the user names. Most popular first."""
 
     query: str = Field(min_length=1, max_length=100, description="Words of the title")
 
 
-class GetTasteProfile(BaseModel):
+class GetTasteProfile(ToolInput):
     """The user's taste: the movies they rated highest and lowest, with their stars."""
 
 
-class GetRecommendations(BaseModel):
+class GetRecommendations(ToolInput):
     """Movies the user has not rated that pass the filters, best match for this user first,
-    with each movie's facts and match % (1-99). Leave a filter out to not filter on it."""
+    with each movie's facts, match % (1-99) and `based_on`: the user's rated movies most like
+    it, with their stars, which its reason can cite. Leave a filter out to not filter on it."""
 
     genres: list[Genre] = Field(default=[], description="Any of these genres")
     exclude_genres: list[Genre] = Field(default=[], description="None of these genres")
     min_year: int | None = Year
     max_year: int | None = Year
+    min_runtime: int | None = Field(default=None, ge=1, le=1000, description="Minutes")
     max_runtime: int | None = Field(default=None, ge=1, le=1000, description="Minutes")
+    languages: list[Language] = Field(
+        default=[], max_length=10, description="Any of these original languages"
+    )
     like: list[TmdbId] = Field(
         default=[],
         max_length=3,
         description="tmdb_ids from search_movies: only movies most like these, by content",
     )
     limit: int = Field(default=10, ge=1, le=15)
-
-
-class ExplainMatch(BaseModel):
-    """The user's own rated movies most like this one, with their stars: what a reason for
-    this pick can be grounded in."""
-
-    tmdb_id: TmdbId
 
 
 class Pick(BaseModel):
@@ -83,7 +90,6 @@ TOOLS: dict[str, type[BaseModel]] = {
     "search_movies": SearchMovies,
     "get_taste_profile": GetTasteProfile,
     "get_recommendations": GetRecommendations,
-    "explain_match": ExplainMatch,
     "answer": Answer,
 }
 
@@ -113,23 +119,41 @@ class Tools:
     # Whether get_recommendations answered at least once, even with no movies.
     recommendations_answered: bool = False
     method_used: str | None = None
+    # Calls that already answered, as (name, input): a repeat is not run again.
+    answered_calls: set[str] = field(default_factory=set)
 
     def run_all(self, calls: list[dict], timeout: float) -> list[dict]:
-        """Runs Claude's tool calls of one turn at the same time, waiting at most `timeout`
-        seconds in all; returns the tool_result blocks in the same order. A call still running
-        then is reported as timed out (its thread ends on its own, within the HTTP timeouts).
-        Each runs in a copy of this context, so its trace span is inside the request's trace."""
+        """Runs Claude's tool calls of one turn at the same time, each different call once,
+        waiting at most `timeout` seconds in all; returns the tool_result blocks in the same
+        order. A call still running then is reported as timed out (its thread ends on its own,
+        within the HTTP timeouts). Each runs in a copy of this context, so its trace span is
+        inside the request's trace."""
         allowed, refused = calls[:MAX_CALLS_PER_TURN], calls[MAX_CALLS_PER_TURN:]
         pool = ThreadPoolExecutor(max_workers=max(len(allowed), 1))
-        futures = [pool.submit(contextvars.copy_context().run, self._run, call) for call in allowed]
+        futures, this_turn = [], set()
+        for call in allowed:
+            key = _key(call)
+            # Answered before, or the same call earlier in this turn: run once.
+            repeat = key in self.answered_calls or key in this_turn
+            this_turn.add(key)
+            futures.append(
+                None if repeat else pool.submit(contextvars.copy_context().run, self._run, call)
+            )
         pool.shutdown(wait=False)
+        # One deadline for all of them: a call that ends early does not cut the others short.
+        deadline = time.monotonic() + timeout
         results = []
         for call, future in zip(allowed, futures, strict=True):
+            if future is None:
+                results.append(_error(call, "Same call as before: see its result above"))
+                continue
             try:
-                results.append(future.result(timeout=max(timeout, 0.01)))
+                result = future.result(timeout=max(deadline - time.monotonic(), 0.01))
             except FutureTimeout:
-                results.append(_error(call, "Timed out: there is no time left for this"))
-            timeout = 0  # The others had the same time to finish.
+                result = _error(call, "Timed out: there is no time left for this")
+            if not result.get("is_error"):
+                self.answered_calls.add(_key(call))
+            results.append(result)
         return results + [
             _error(call, f"At most {MAX_CALLS_PER_TURN} tool calls in one turn") for call in refused
         ]
@@ -190,7 +214,9 @@ class Tools:
             exclude_genres=args.exclude_genres,
             min_year=args.min_year,
             max_year=args.max_year,
+            min_runtime=args.min_runtime,
             max_runtime=args.max_runtime,
+            languages=args.languages,
         )
         if not ids:
             self.recommendations_answered = True
@@ -201,9 +227,12 @@ class Tools:
             self.session_token,
             like=args.like,
             limit=args.limit,
+            based_on=BASED_ON,
             method=self.method,
         )
         details = self.catalog.movies([m["tmdb_id"] for m in ranked])
+        rated = {n["tmdb_id"] for m in ranked for n in m.get("based_on", [])}
+        titles = self.catalog.summaries(sorted(rated))
         self.recommendations_answered = True
         movies = []
         for match in ranked:
@@ -220,21 +249,14 @@ class Tools:
                     "genres": movie.get("genres", []),
                     "director": movie.get("director"),
                     "overview": (movie.get("overview") or "")[:OVERVIEW_CHARS],
+                    "based_on": [
+                        _titled(titles[n["tmdb_id"]]) | {"stars": n["stars"]}
+                        for n in match.get("based_on", [])
+                        if n["tmdb_id"] in titles
+                    ],
                 }
             )
         return {"movies": movies}
-
-    def explain_match(self, args: ExplainMatch) -> dict:
-        neighbours = self.recommender.neighbours(self.user_id, args.tmdb_id, self.session_token)
-        titles = self.catalog.summaries([n["tmdb_id"] for n in neighbours])
-        return {
-            "tmdb_id": args.tmdb_id,
-            "based_on": [
-                _titled(titles[n["tmdb_id"]]) | {"stars": n["stars"]}
-                for n in neighbours
-                if n["tmdb_id"] in titles
-            ],
-        }
 
 
 class ToolError(Exception):
@@ -248,6 +270,10 @@ def _error(call: dict, message: str) -> dict:
         "content": json.dumps({"error": message}),
         "is_error": True,
     }
+
+
+def _key(call: dict) -> str:
+    return json.dumps([call["name"], call.get("input") or {}], sort_keys=True, default=str)
 
 
 def _titled(movie: dict[str, Any]) -> dict:

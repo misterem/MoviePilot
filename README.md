@@ -30,7 +30,7 @@ Without a client ID the site still runs; sign-in is shown as unavailable.
 3. With the stack running:
 
 ```bash
-docker compose run --rm seed            # movies from TMDB; run again to continue or refresh
+docker compose run --rm seed            # movies from TMDB; run again to continue or refresh (also fills in languages)
 docker compose run --rm omdb-enricher   # scores from OMDB, up to 980 a day; run again each day
 ```
 

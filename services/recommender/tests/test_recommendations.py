@@ -456,6 +456,18 @@ def test_rank_orders_only_the_given_movies_by_match_and_leaves_out_rated_ones(
     assert matches == sorted(matches, reverse=True)
     assert body["method"] == "predicted"
     assert all(item["similarity"] is None for item in body["items"])
+    assert all(item["based_on"] == [] for item in body["items"])
+
+
+def test_rank_based_on_gives_each_movie_the_same_rated_movies_as_neighbours(
+    catalog, recompute, as_user
+):
+    recompute(DANA, loves_scifi_hates_horror())
+    client = as_user(DANA)
+    body = rank(client, {"ids": list(SCIFI) + list(HORROR), "limit": 6, "based_on": 3}).json()
+    assert len(body["items"]) == 6
+    for item in body["items"]:
+        assert item["based_on"] == neighbours(client, item["tmdb_id"])["items"]
 
 
 def test_rank_like_keeps_the_movies_most_like_those_then_orders_them_by_match(
@@ -496,7 +508,13 @@ def test_rank_needs_ten_ratings_and_the_users_own_session(catalog, recompute, as
 
 @pytest.mark.parametrize(
     "body",
-    [{"ids": []}, {"ids": [0]}, {"ids": [1], "like": [1, 2, 3, 4]}, {"ids": [1], "limit": 31}],
+    [
+        {"ids": []},
+        {"ids": [0]},
+        {"ids": [1], "like": [1, 2, 3, 4]},
+        {"ids": [1], "limit": 31},
+        {"ids": [1], "based_on": 6},
+    ],
 )
 def test_rank_checks_its_body(catalog, recompute, as_user, body):
     recompute(DANA, loves_scifi_hates_horror())
