@@ -156,7 +156,7 @@
           "movies"
         ],
         "summary": "Movie Ids",
-        "description": "Every movie that passes the filters: the agent's candidates, ranked by the recommender.\nA movie whose year or runtime is unknown fails a filter on it.",
+        "description": "Every movie that passes the filters: the agent's candidates, ranked by the recommender.\nA movie whose year, runtime or language is unknown fails a filter on it.",
         "operationId": "movie_ids_movies_ids_get",
         "parameters": [
           {
@@ -232,6 +232,26 @@
             }
           },
           {
+            "name": "min_runtime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minutes",
+              "title": "Min Runtime"
+            },
+            "description": "Minutes"
+          },
+          {
             "name": "max_runtime",
             "in": "query",
             "required": false,
@@ -250,6 +270,23 @@
               "title": "Max Runtime"
             },
             "description": "Minutes"
+          },
+          {
+            "name": "languages",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z]{2}$"
+              },
+              "maxItems": 30,
+              "description": "Any of these original languages, ISO 639-1",
+              "default": [],
+              "title": "Languages"
+            },
+            "description": "Any of these original languages, ISO 639-1"
           }
         ],
         "responses": {
@@ -593,6 +630,18 @@
               }
             ],
             "title": "Metacritic"
+          },
+          "original_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Language",
+            "description": "ISO 639-1, e.g. ja"
           }
         },
         "type": "object",
@@ -609,7 +658,8 @@
           "cast",
           "overview",
           "tmdb_score",
-          "metacritic"
+          "metacritic",
+          "original_language"
         ],
         "title": "MovieDetail"
       },

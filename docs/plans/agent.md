@@ -37,6 +37,8 @@
 - The last answer is kept per user and forgotten on sign-out.
 - Nits: unexpected tool errors are reported to Claude instead of a 500; a recommender 422 is reported as refused input; at most 8 tool calls a turn; one prompt line clarified; no double period after "Looking for"; the tests check tool spans sit inside the trace.
 
+Later: production traces showed wasted turns and missing filters; see [agent-quality.md](agent-quality.md), which replaced `explain_match` with `based_on` in `get_recommendations`.
+
 ## AI styling (after trying it)
 - One mark for what AI does for the user: the sparkle, in lilac (`--ai`; yellow stays for match % and stars).
 - The menu says "Ask AI" with the sparkle; the Ask button has one, which pulses while asking (not with reduced motion).

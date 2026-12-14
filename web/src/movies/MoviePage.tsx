@@ -5,7 +5,7 @@ import { ApiError, useApi } from "../api";
 import { MovieMatch } from "../recommendations/Match";
 import { WhyYoullLikeIt } from "../recommendations/WhyYoullLikeIt";
 import { usePageTitle } from "../usePageTitle";
-import { MISSING, outOfTen, runtime } from "./format";
+import { languageName, MISSING, outOfTen, runtime } from "./format";
 import { Poster } from "./Poster";
 import { Value } from "./Value";
 import type { MovieDetail } from "./types";
@@ -91,6 +91,12 @@ function Movie({ id }: { id: string }) {
             <>
               <dt>Cast</dt>
               <dd>{movie.cast.join(", ")}</dd>
+            </>
+          )}
+          {movie.original_language && (
+            <>
+              <dt>Language</dt>
+              <dd>{languageName(movie.original_language)}</dd>
             </>
           )}
         </dl>

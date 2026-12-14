@@ -73,7 +73,6 @@ def script_arrival_lighter(chat):
                 exclude_genres=["Horror", "War"],
             )
         ],
-        [tool_use("explain_match", tmdb_id=m) for m in (GALAXY_QUEST, PALM_SPRINGS, SAFETY)],
         answer(
             (GALAXY_QUEST, "First contact played for laughs. You gave Arrival 5 stars."),
             (SAFETY, "Time travel at human scale, warm and funny."),
@@ -110,13 +109,7 @@ def test_like_arrival_but_lighter_under_two_hours(as_user, chat, catalog, recomm
     assert parse["messages"][0]["content"].endswith(ARRIVAL_LIGHTER + "\n</request>")
     # Then the agent may use every tool, and must use one each turn.
     agent = chat.calls[1]
-    assert agent["tools"] == [
-        "search_movies",
-        "get_taste_profile",
-        "get_recommendations",
-        "explain_match",
-        "answer",
-    ]
+    assert agent["tools"] == ["search_movies", "get_taste_profile", "get_recommendations", "answer"]
     assert agent["tool_choice"] == {"type": "any"}
     assert '"max_runtime": 120' in agent["system"]
 
@@ -133,6 +126,7 @@ def test_like_arrival_but_lighter_under_two_hours(as_user, chat, catalog, recomm
     assert catalog.filters == [{"max_runtime": ["120"], "exclude_genres": ["Horror", "War"]}]
     [rank] = recommender.ranks
     assert rank["body"]["like"] == [ARRIVAL]
+    assert rank["body"]["based_on"] == 3
     assert GALAXY_QUEST in rank["body"]["ids"]
     [recommended] = tool_results(chat.calls[3])["get_recommendations"]
     galaxy_quest = recommended["content"]["movies"][0]
@@ -140,13 +134,14 @@ def test_like_arrival_but_lighter_under_two_hours(as_user, chat, catalog, recomm
     assert galaxy_quest["match_pct"] == 91
     assert galaxy_quest["runtime"] == 102
     assert "mistaken for real heroes" in galaxy_quest["overview"]
+    # With each movie, the user's rated movies most like it: what its reason can cite.
+    assert galaxy_quest["based_on"] == [
+        {"title": "Arrival", "year": 2016, "stars": 5},
+        {"title": "Her", "year": 2013, "stars": 5},
+        {"title": "Moon", "year": 2009, "stars": 4},
+    ]
     # The recommender is asked with the user's own session.
     assert all(cookie.startswith("session=") for cookie in recommender.cookies)
-
-    # explain_match: the user's rated movies most like each pick, with their stars.
-    explained = tool_results(chat.calls[4])["explain_match"]
-    assert len(explained) == 3
-    assert {"title": "Arrival", "year": 2016, "stars": 5} in explained[0]["content"]["based_on"]
 
     # One trace, with each tool call in it.
     [trace] = tracer.named("what-should-i-watch")
@@ -158,14 +153,7 @@ def test_like_arrival_but_lighter_under_two_hours(as_user, chat, catalog, recomm
     assert {o["parent"] for o in tracer.observations if o["type"] == "tool"} == {
         "what-should-i-watch"
     }
-    assert tools == [
-        "search_movies",
-        "get_taste_profile",
-        "get_recommendations",
-        "explain_match",
-        "explain_match",
-        "explain_match",
-    ]
+    assert tools == ["search_movies", "get_taste_profile", "get_recommendations"]
     [parsed] = tracer.named("parse-request")
     assert parsed["output"]["max_runtime"] == 120
 
@@ -182,7 +170,12 @@ def test_a_90s_comedy_filters_by_genre_and_years_without_a_search(
     body = ask(as_user(DANA), "a 90s comedy").json()
     assert [p["tmdb_id"] for p in body["picks"]] == [GALAXY_QUEST]
     assert catalog.filters == [{"genres": ["Comedy"], "min_year": ["1990"], "max_year": ["1999"]}]
-    assert recommender.ranks[0]["body"] == {"ids": [GALAXY_QUEST], "like": [], "limit": 10}
+    assert recommender.ranks[0]["body"] == {
+        "ids": [GALAXY_QUEST],
+        "like": [],
+        "limit": 10,
+        "based_on": 3,
+    }
 
 
 def test_the_match_method_the_user_picked_is_used(as_user, chat, recommender):
@@ -232,7 +225,7 @@ def test_when_the_tools_services_fail_it_is_no_answer_not_nothing_fits(
     recommender.down = True
     chat.script = [
         constraints("something good"),
-        [tool_use("get_recommendations"), tool_use("explain_match", tmdb_id=GALAXY_QUEST)],
+        [tool_use("get_recommendations"), tool_use("search_movies", query="Arrival")],
         answer(),
     ]
     assert_problem(ask(as_user(DANA), "something good"), 503, "agent_unavailable")
@@ -287,6 +280,21 @@ def test_tools_stop_waiting_to_leave_time_for_the_answer(as_user, chat, catalog,
     assert "Timed out" in result["content"]["error"]
 
 
+def test_a_slower_call_is_not_cut_off_when_a_faster_one_finishes(as_user, chat, catalog):
+    # Each catalog call takes 0.2 s: the profile needs one, the recommendations two. Both
+    # share the turn's time, which is seconds; the faster one finishing does not end it.
+    catalog.delay = 0.2
+    chat.script = [
+        constraints("something good"),
+        [tool_use("get_taste_profile"), tool_use("get_recommendations")],
+        answer((GALAXY_QUEST, "Good.")),
+    ]
+    assert ask(as_user(DANA), "something good").status_code == 200
+    results = tool_results(chat.calls[2])
+    assert results["get_taste_profile"][0]["is_error"] is False
+    assert results["get_recommendations"][0]["is_error"] is False
+
+
 def test_at_most_eight_tool_calls_run_in_one_turn(as_user, chat):
     chat.script = [
         constraints("something good"),
@@ -308,6 +316,107 @@ def test_bad_tool_input_is_reported_to_the_model(as_user, chat):
     results = tool_results(chat.calls[2])
     assert results["get_recommendations"][0]["is_error"] is True
     assert results["no_such_tool"][0]["is_error"] is True
+
+
+def test_a_filter_that_does_not_exist_is_an_error_not_ignored(as_user, chat, catalog):
+    chat.script = [
+        constraints("something good"),
+        [tool_use("get_recommendations", genres=["Comedy"], min_rating=8)],
+        answer(),
+    ]
+    ask(as_user(DANA), "something good")
+    [result] = tool_results(chat.calls[2])["get_recommendations"]
+    assert result["is_error"] is True
+    assert "min_rating" in result["content"]["error"]
+    assert catalog.filters == []
+
+
+def test_a_repeated_call_is_not_run_again(as_user, chat, catalog, recommender, tracer):
+    chat.script = [
+        constraints("something good"),
+        [tool_use("get_recommendations", genres=["Comedy"])],
+        [
+            tool_use("get_recommendations", genres=["Comedy"]),
+            tool_use("get_recommendations", genres=["Drama"]),
+        ],
+        answer((GALAXY_QUEST, "Good.")),
+    ]
+    ask(as_user(DANA), "something good")
+    assert len(recommender.ranks) == 2
+    assert catalog.filters == [{"genres": ["Comedy"]}, {"genres": ["Drama"]}]
+    repeated, new = tool_results(chat.calls[3])["get_recommendations"]
+    assert repeated["is_error"] is True
+    assert "Same call as before" in repeated["content"]["error"]
+    assert new["is_error"] is False
+
+
+def test_the_same_call_twice_in_one_turn_runs_once(as_user, chat, recommender):
+    chat.script = [
+        constraints("French movies", languages=["fr"]),
+        [
+            tool_use("get_recommendations", languages=["fr"], limit=15),
+            tool_use("get_recommendations", limit=15, languages=["fr"]),
+        ],
+        answer((GALAXY_QUEST, "Good.")),
+    ]
+    ask(as_user(DANA), "Best french movies")
+    assert len(recommender.ranks) == 1
+    first, repeated = tool_results(chat.calls[2])["get_recommendations"]
+    assert first["is_error"] is False
+    assert "Same call as before" in repeated["content"]["error"]
+
+
+def test_japanese_and_philosophical_filters_by_language_not_by_likeness(
+    as_user, chat, catalog, recommender
+):
+    chat.script = [
+        constraints(
+            "a philosophical Japanese movie with an interesting plot",
+            languages=["ja"],
+            mood="philosophical",
+        ),
+        [tool_use("get_taste_profile"), tool_use("get_recommendations", languages=["ja"])],
+        answer((GALAXY_QUEST, "Good. You gave Arrival 5 stars.")),
+    ]
+    response = ask(as_user(DANA), "a philosophical movie with an interesting plot. japanese")
+    assert response.status_code == 200, response.text
+    assert '"languages": [\n  "ja"\n ]' in chat.calls[1]["system"]
+    assert catalog.filters == [{"languages": ["ja"]}]
+    assert recommender.ranks[0]["body"]["like"] == []
+
+
+def test_over_two_hours_is_a_minimum_runtime(as_user, chat, catalog):
+    chat.script = [
+        constraints(
+            "science fiction, lighthearted, over 2 hours",
+            genres=["Science Fiction"],
+            min_runtime=120,
+        ),  # fmt: skip
+        [tool_use("get_recommendations", genres=["Science Fiction"], min_runtime=120)],
+        answer((INTERSTELLAR, "Long and warm.")),
+    ]
+    catalog.filtered = [INTERSTELLAR]
+    ask(as_user(DANA), "sci fi lighthearted, over 2 hours")
+    assert '"min_runtime": 120' in chat.calls[1]["system"]
+    assert catalog.filters == [{"genres": ["Science Fiction"], "min_runtime": ["120"]}]
+
+
+def test_the_parse_prompt_counts_countries_languages_and_best_of_as_about_movies():
+    # Claude decides; the prompt is what tells it. Checked with real requests in the plan.
+    prompt = agent_graph.PARSE_SYSTEM
+    for words in ("language", "country", "best"):
+        assert words in prompt
+    assert '"French": fr' in prompt
+
+
+def test_languages_claude_gets_wrong_are_left_out(as_user, chat):
+    chat.script = [
+        [tool_use("set_constraints", summary="French", languages=["fr", "French", "JA"])],
+        [tool_use("get_recommendations", languages=["fr"])],
+        answer((GALAXY_QUEST, "Good.")),
+    ]
+    ask(as_user(DANA), "Best french movies")
+    assert '"languages": [\n  "fr"\n ]' in chat.calls[1]["system"]
 
 
 def test_constraints_claude_gets_wrong_are_left_out_not_a_failure(as_user, chat, catalog):

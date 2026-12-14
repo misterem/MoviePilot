@@ -79,11 +79,19 @@ class RankRequest(BaseModel):
         description=f"Keep only the {LIKE_POOL} given movies most like these, by embedding",
     )
     limit: int = Field(default=10, ge=1, le=30)
+    based_on: int = Field(
+        default=0,
+        ge=0,
+        le=5,
+        description="With each movie, up to this many of the user's rated movies most like it,"
+        " chosen as by /neighbours",
+    )
 
 
 class RankedMatch(Match):
     # With `like`: cosine similarity to those movies, -1 to 1.
     similarity: float | None
+    based_on: list[Neighbour] = []
 
 
 class RankedList(BaseModel):
@@ -223,33 +231,46 @@ def neighbours(
 ) -> NeighbourList:
     """The user's rated movies most like this one: what "Why you'll like it" is based on."""
     profile = _profile_with_a_list(session, user_id)
+    ids, _ = catalog_vectors(session)
+    if tmdb_id not in {int(movie) for movie in ids}:
+        raise ProblemError(404, "movie_not_found", "This movie has no embedding")
+    return NeighbourList(
+        tmdb_id=tmdb_id, items=_neighbours(session, profile, [tmdb_id], limit)[tmdb_id]
+    )
+
+
+def _neighbours(
+    session: SessionDep, profile: TasteProfile, movies: list[int], limit: int
+) -> dict[int, list[Neighbour]]:
+    """{movie: the user's rated movies most like it}, chosen as NeighbourList says. One matrix
+    product for all the movies; one without an embedding gets none."""
     ids, matrix = catalog_vectors(session)
     row = {int(movie): i for i, movie in enumerate(ids)}
-    if tmdb_id not in row:
-        raise ProblemError(404, "movie_not_found", "This movie has no embedding")
-    rated = [
-        (int(movie), stars)
-        for movie, stars in profile.ratings.items()
-        if int(movie) in row and int(movie) != tmdb_id
-    ]
-    if not rated:
-        return NeighbourList(tmdb_id=tmdb_id, items=[])
+    rated = [(int(movie), stars) for movie, stars in profile.ratings.items() if int(movie) in row]
+    known = [movie for movie in movies if movie in row]
+    found: dict[int, list[Neighbour]] = {movie: [] for movie in movies}
+    if not rated or not known:
+        return found
     # Centered vectors have length 1, so the dot product is the cosine similarity.
-    similarity = matrix[[row[movie] for movie, _ in rated]] @ matrix[row[tmdb_id]]
-    by_likeness = sorted(
-        (
-            Neighbour(tmdb_id=movie, stars=stars, similarity=round(float(sim), 4))
-            for (movie, stars), sim in zip(rated, similarity, strict=True)
-        ),
-        key=lambda n: (-n.similarity, n.tmdb_id),
-    )
-    liked = [n for n in by_likeness if n.stars >= 4][:limit]
-    if not liked:
-        return NeighbourList(tmdb_id=tmdb_id, items=by_likeness[:limit])
-    disliked = [n for n in by_likeness if n.stars <= 2][:1]
-    if disliked and disliked[0].similarity > liked[-1].similarity:
-        liked.append(disliked[0])
-    return NeighbourList(tmdb_id=tmdb_id, items=liked)
+    similarity = matrix[[row[movie] for movie in known]] @ matrix[[row[m] for m, _ in rated]].T
+    for movie, sims in zip(known, similarity, strict=True):
+        by_likeness = sorted(
+            (
+                Neighbour(tmdb_id=other, stars=stars, similarity=round(float(sim), 4))
+                for (other, stars), sim in zip(rated, sims, strict=True)
+                if other != movie
+            ),
+            key=lambda n: (-n.similarity, n.tmdb_id),
+        )
+        liked = [n for n in by_likeness if n.stars >= 4][:limit]
+        if not liked:
+            found[movie] = by_likeness[:limit]
+            continue
+        disliked = [n for n in by_likeness if n.stars <= 2][:1]
+        if disliked and disliked[0].similarity > liked[-1].similarity:
+            liked.append(disliked[0])
+        found[movie] = liked
+    return found
 
 
 @router.post(
@@ -291,6 +312,11 @@ def rank(
     ).all()
     if not rows:
         _require_list(session, user_id, method)
+    based_on = (
+        _neighbours(session, profile, [r.tmdb_id for r in rows], body.based_on)
+        if body.based_on
+        else {}
+    )
     return RankedList(
         items=[
             RankedMatch(
@@ -298,6 +324,7 @@ def rank(
                 match_pct=r.match_pct,
                 method=method,
                 similarity=similarity.get(r.tmdb_id),
+                based_on=based_on.get(r.tmdb_id, []),
             )
             for r in rows
         ],
