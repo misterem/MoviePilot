@@ -28,6 +28,11 @@ distribution=$(output DistributionId)
 
 aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
 
+# The UI build and the release files are put together in temporary folders, removed on any exit.
+ui=$(mktemp -d)
+staging=$(mktemp -d)
+trap 'rm -rf "$staging" "$ui"' EXIT
+
 build() {  # name, then docker build arguments
   local name=$1; shift
   echo "::group::image $name"
@@ -40,13 +45,10 @@ for service in users-ratings catalog recommender ai; do
   build "$service" -f services/Dockerfile --build-arg "SERVICE=$service" .
 done
 build web --build-arg "VERSION=$version" web
-ui=$(mktemp -d)
 docker buildx build --platform linux/arm64 --target dist --build-arg "VERSION=$version" \
   --output "type=local,dest=$ui" web
 build omdb-enricher -f jobs/omdb-enricher/Dockerfile.lambda .
 
-staging=$(mktemp -d)
-trap 'rm -rf "$staging" "$ui"' EXIT
 mkdir -p "$staging/infra/postgres" "$staging/infra/aws/ec2"
 cp compose.yaml "$staging/"
 cp infra/postgres/init.sh infra/postgres/refresh-collation.sql "$staging/infra/postgres/"

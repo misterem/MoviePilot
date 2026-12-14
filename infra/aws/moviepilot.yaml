@@ -422,11 +422,11 @@ Resources:
             Action: "s3:*"
             Resource: [!GetAtt WebBucket.Arn, !Sub "${WebBucket.Arn}/*"]
             Condition: {Bool: {aws:SecureTransport: "false"}}
-          # ListBucket: a missing file is a 404, not a 403.
+          # Read only, no listing: a missing file is S3's 403.
           - Sid: OurDistribution
             Effect: Allow
             Principal: {Service: cloudfront.amazonaws.com}
-            Action: [s3:GetObject, s3:ListBucket]
+            Action: s3:GetObject
             Resource: [!GetAtt WebBucket.Arn, !Sub "${WebBucket.Arn}/*"]
             Condition:
               StringEquals:
@@ -443,8 +443,8 @@ Resources:
         SigningProtocol: sigv4
 
   # Viewer request, every path that is not /api: client routes get the UI's index.html. A path
-  # with a file extension is served as it is, so a missing file is a 404 (built files have a new
-  # name in every release).
+  # with a file extension is served as it is, so a missing file is an error (S3's 403), not the UI
+  # (built files have a new name in every release).
   UiFunction:
     Type: AWS::CloudFront::Function
     Condition: WithCdn
@@ -497,11 +497,13 @@ Resources:
 
         function handler(event) {
           var request = event.request;
-          var match = /^\/api\/([^\/]+)(\/.*)?$/.exec(request.uri);
+          // /api/<service> needs the slash after it: without one the path falls to the /api/*
+          // behavior, whose origin is the UI bucket.
+          var match = /^\/api\/([^\/]+)(\/.*)$/.exec(request.uri);
           if (!match || SERVICES.indexOf(match[1]) === -1) {
             return notFound();
           }
-          var rest = match[2] || "/";
+          var rest = match[2];
           // The path as the service will route it: decoded, without doubled slashes.
           var routed;
           try {

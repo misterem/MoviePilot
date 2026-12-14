@@ -2,6 +2,7 @@
 CloudFront's event shape. Needs Node."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,7 +13,10 @@ import yaml
 ROOT = Path(__file__).parents[2]
 TEMPLATE = ROOT / "infra/aws/moviepilot.yaml"
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+# Skipped only outside CI: GitHub Actions sets CI, and there a missing Node must fail.
+pytestmark = pytest.mark.skipif(
+    shutil.which("node") is None and not os.environ.get("CI"), reason="needs Node"
+)
 
 # Runs the function's handler on the event given as an argument and prints what it returns.
 HARNESS = """
@@ -87,7 +91,6 @@ def assert_not_found(result: dict) -> None:
         ("/api/recommender/recommendations/me", "/recommendations/me"),
         ("/api/ai/ask", "/ask"),
         ("/api/ai/health", "/health"),
-        ("/api/catalog", "/"),
         ("/api/catalog/", "/"),
     ],
 )
@@ -111,7 +114,18 @@ def test_the_internal_recompute_is_not_reachable(run, uri):
     assert_not_found(run("moviepilot-api", uri))
 
 
-@pytest.mark.parametrize("uri", ["/api/postgres/x", "/api/", "/api/catalogue/movies", "/api/%zz"])
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "/api/postgres/x",
+        "/api/",
+        "/api/catalogue/movies",
+        "/api/%zz",
+        # No slash after the service: the /api/* behavior, whose origin is the UI bucket.
+        "/api/catalog",
+        "/api/recommender",
+    ],
+)
 def test_unknown_api_paths_are_not_found(run, uri):
     assert_not_found(run("moviepilot-api", uri))
 
@@ -130,5 +144,5 @@ def test_app_routes_get_the_ui(run, uri):
 
 @pytest.mark.parametrize("uri", ["/assets/index-abc123.js", "/favicon.svg", "/robots.txt"])
 def test_files_are_served_as_they_are(run, uri):
-    # A missing file is S3's 404, not the UI: built files have a new name in every release.
+    # A missing file is S3's error, not the UI: built files have a new name in every release.
     assert run("moviepilot-ui", uri)["uri"] == uri
