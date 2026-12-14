@@ -634,6 +634,14 @@
             "minimum": 1.0,
             "title": "Limit",
             "default": 10
+          },
+          "based_on": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Based On",
+            "description": "With each movie, up to this many of the user's rated movies most like it, chosen as by /neighbours",
+            "default": 0
           }
         },
         "type": "object",
@@ -698,6 +706,14 @@
               }
             ],
             "title": "Similarity"
+          },
+          "based_on": {
+            "items": {
+              "$ref": "#/components/schemas/Neighbour"
+            },
+            "type": "array",
+            "title": "Based On",
+            "default": []
           }
         },
         "type": "object",
