@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import httpx2
 import pytest
 
-from catalog.seed import read_movielens_ids, seed
+from catalog.seed import fill_languages, read_movielens_ids, seed
 from catalog.tmdb import TmdbClient, TmdbError
 
 NOW = datetime(2026, 12, 2, tzinfo=UTC)
@@ -19,6 +19,7 @@ MOVIE = {
     "poster_path": "/amelie.jpg",
     "vote_average": 7.9,
     "vote_count": 11000,
+    "original_language": "fr",
     "credits": {
         "cast": [{"name": f"Actor {n}"} for n in range(30)],
         "crew": [{"name": "Writer", "job": "Screenplay"}, {"name": "Jeunet", "job": "Director"}],
@@ -70,6 +71,7 @@ def test_details_are_stored(app, stored):
     assert movie.search_text == "amelie le fabuleux destin damelie poulain"
     assert (movie.year, movie.runtime, movie.director) == (2001, 122, "Jeunet")
     assert movie.genres == ["Comedy"]
+    assert movie.original_language == "fr"
     assert len(movie.cast) == 10
     assert (movie.tmdb_score, movie.tmdb_votes) == (7.9, 11000)
 
@@ -175,3 +177,23 @@ def test_movielens_ids_are_read_from_the_archive(tmp_path):
     with zipfile.ZipFile(archive, "w") as files:
         files.writestr("ml-32m/links.csv", "movieId,imdbId,tmdbId\n1,0114709,862\n2,0113497,\n")
     assert read_movielens_ids(archive) == {862}
+
+
+def test_a_recent_movie_without_a_language_is_fetched_again(app, stored, add_movie):
+    add_movie(1, "Old title", tmdb_fetched_at=NOW)
+    add_movie(2, "Recent", tmdb_fetched_at=NOW, original_language="en")
+    fake = FakeTmdb([[1, 2]])
+    run(app, fake, {1, 2})
+    assert fake.detail_calls == [1]
+    assert stored()[1].original_language == "fr"
+
+
+def test_filling_languages_fetches_only_the_movies_without_one(app, stored, add_movie):
+    add_movie(1, "Old title", tmdb_fetched_at=NOW, imdb_id="tt0211915", imdb_rating=8.3)
+    add_movie(2, "Has one", tmdb_fetched_at=NOW, original_language="en")
+    fake = FakeTmdb([])
+    fill_languages(app.state.engine, make_client(fake), NOW)
+    assert fake.detail_calls == [1]
+    assert stored()[1].original_language == "fr"
+    assert stored()[1].imdb_rating == 8.3
+    assert stored()[2].title == "Has one"

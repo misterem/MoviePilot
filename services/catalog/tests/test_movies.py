@@ -100,13 +100,13 @@ def test_a_movie_has_all_its_details(client, add_movie):
     add_movie(
         949, "Heat", year=1995, runtime=170, genres=["Crime"], director="Michael Mann",
         cast=["Al Pacino"], overview="A thief.", poster_path="/heat.jpg", imdb_id="tt0113277",
-        tmdb_score=7.9, imdb_rating=8.3, metacritic=76,
+        tmdb_score=7.9, imdb_rating=8.3, metacritic=76, original_language="en",
     )  # fmt: skip
     assert client.get("/movies/949").json() == {
         "tmdb_id": 949, "title": "Heat", "year": 1995, "runtime": 170, "genres": ["Crime"],
         "director": "Michael Mann", "cast": ["Al Pacino"], "overview": "A thief.",
         "poster_path": "/heat.jpg", "imdb_id": "tt0113277", "tmdb_score": 7.9,
-        "imdb_rating": 8.3, "metacritic": 76,
+        "imdb_rating": 8.3, "metacritic": 76, "original_language": "en",
     }  # fmt: skip
 
 
@@ -149,6 +149,17 @@ def test_ids_can_be_filtered_by_year_and_runtime(client, add_movie):
     assert ids(client, min_year=2000) == [2, 3]
     assert ids(client, max_year=1999) == [1]
     assert ids(client, min_year=2000, max_year=2012, max_runtime=180) == [2]
+    assert ids(client, min_runtime=100) == [2, 3]
+    assert ids(client, min_runtime=100, max_runtime=120) == [3]
+
+
+def test_ids_can_be_filtered_by_any_of_some_languages(client, add_movie):
+    add_movie(1, "Departures", original_language="ja")
+    add_movie(2, "Amélie", original_language="fr")
+    add_movie(3, "Heat", original_language="en")
+    add_movie(4, "Unknown language")
+    assert ids(client, languages=["ja"]) == [1]
+    assert sorted(ids(client, languages=["ja", "fr"])) == [1, 2]
 
 
 def test_ids_can_be_filtered_by_any_of_some_genres_and_none_of_others(client, add_movie):
@@ -163,7 +174,14 @@ def test_ids_can_be_filtered_by_any_of_some_genres_and_none_of_others(client, ad
 
 @pytest.mark.parametrize(
     "params",
-    [{"max_runtime": 0}, {"min_year": 1800}, {"max_year": 3000}, {"genres": ["\x00"]}],
+    [
+        {"max_runtime": 0},
+        {"min_runtime": 0},
+        {"min_year": 1800},
+        {"max_year": 3000},
+        {"genres": ["\x00"]},
+        {"languages": ["Japanese"]},
+    ],
 )
 def test_filters_out_of_range_are_rejected(client, params):
     assert client.get("/movies/ids", params=params).status_code == 422

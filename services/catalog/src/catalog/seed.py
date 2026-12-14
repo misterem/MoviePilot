@@ -17,7 +17,7 @@ from itertools import batched
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, case, select
+from sqlalchemy import Engine, Select, case, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -87,6 +87,7 @@ def to_row(movie: dict[str, Any], now: datetime) -> dict[str, Any] | None:
         "cast": names(credits.get("cast"))[:CAST_SIZE],
         "overview": movie.get("overview") or None,
         "poster_path": movie.get("poster_path") or None,
+        "original_language": movie.get("original_language") or None,
         "tmdb_score": movie.get("vote_average") if votes else None,
         "tmdb_votes": votes,
         "tmdb_fetched_at": now,
@@ -122,21 +123,48 @@ def seed(engine: Engine, client: TmdbClient, movielens: set[int], size: int, now
     ids = choose_ids(client.most_voted_ids(), movielens, size)
     with Session(engine) as session, ThreadPoolExecutor(WORKERS) as pool:
         fetched = dict(session.execute(select(Movie.tmdb_id, Movie.tmdb_fetched_at)).all())
+        # Stored before the language was kept: fetched again, however recently.
+        no_language = set(session.scalars(no_language_ids()))
         # Stored movies that are no longer among the most popular stay, so they are refreshed too.
         waiting = [
             tmdb_id
             for tmdb_id in dict.fromkeys([*ids, *fetched])
-            if tmdb_id not in fetched or fetched[tmdb_id] <= now - REFRESH_AFTER
+            if tmdb_id not in fetched
+            or fetched[tmdb_id] <= now - REFRESH_AFTER
+            or tmdb_id in no_language
         ]
         print(f"{len(ids)} movies chosen, {len(waiting)} to fetch")
-        saved = 0
-        # Saved batch by batch: if TMDB fails, the next run continues from here.
-        for batch in batched(waiting, BATCH, strict=False):
-            rows = [row for row in fetch_rows(client, batch, pool, now) if row]
-            save(session, rows)
-            saved += len(rows)
-            print(f"{saved} saved", flush=True)
-        print(f"Done. {len(waiting) - saved} skipped because TMDB has no usable data for them")
+        fetch_and_save(session, client, waiting, pool, now)
+
+
+def fill_languages(engine: Engine, client: TmdbClient, now: datetime) -> None:
+    """Fetches again only the stored movies with no language: what production needs once,
+    without the MovieLens file. Safe to run again."""
+    with Session(engine) as session, ThreadPoolExecutor(WORKERS) as pool:
+        waiting = list(session.scalars(no_language_ids()))
+        print(f"{len(waiting)} movies without a language to fetch")
+        fetch_and_save(session, client, waiting, pool, now)
+
+
+def no_language_ids() -> Select[tuple[int]]:
+    return select(Movie.tmdb_id).where(Movie.original_language.is_(None)).order_by(Movie.tmdb_id)
+
+
+def fetch_and_save(
+    session: Session,
+    client: TmdbClient,
+    waiting: list[int],
+    pool: ThreadPoolExecutor,
+    now: datetime,
+) -> None:
+    saved = 0
+    # Saved batch by batch: if TMDB fails, the next run continues from here.
+    for batch in batched(waiting, BATCH, strict=False):
+        rows = [row for row in fetch_rows(client, batch, pool, now) if row]
+        save(session, rows)
+        saved += len(rows)
+        print(f"{saved} saved", flush=True)
+    print(f"Done. {len(waiting) - saved} skipped because TMDB has no usable data for them")
 
 
 def main() -> int:

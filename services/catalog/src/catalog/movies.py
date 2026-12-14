@@ -42,6 +42,7 @@ class MovieDetail(MovieSummary):
     overview: str | None
     tmdb_score: float | None
     metacritic: int | None
+    original_language: str | None = Field(description="ISO 639-1, e.g. ja")
 
 
 class MovieIds(BaseModel):
@@ -123,6 +124,7 @@ def _ordered(movies: Select[tuple[Movie]], sort: Sort) -> Select[tuple[Movie]]:
 GenreList = Annotated[
     list[Annotated[str, Field(max_length=100, pattern=r"^[^\x00]*$")]], Query(max_length=30)
 ]
+LanguageList = Annotated[list[Annotated[str, Field(pattern=r"^[a-z]{2}$")]], Query(max_length=30)]
 
 
 @router.get("/movies/ids")
@@ -132,10 +134,14 @@ def movie_ids(
     exclude_genres: Annotated[GenreList, Query(description="None of these genres")] = [],  # noqa: B006
     min_year: Annotated[int | None, Query(ge=1870, le=2100)] = None,
     max_year: Annotated[int | None, Query(ge=1870, le=2100)] = None,
+    min_runtime: Annotated[int | None, Query(ge=1, le=1000, description="Minutes")] = None,
     max_runtime: Annotated[int | None, Query(ge=1, le=1000, description="Minutes")] = None,
+    languages: Annotated[
+        LanguageList, Query(description="Any of these original languages, ISO 639-1")
+    ] = [],  # noqa: B006
 ) -> MovieIds:
     """Every movie that passes the filters: the agent's candidates, ranked by the recommender.
-    A movie whose year or runtime is unknown fails a filter on it."""
+    A movie whose year, runtime or language is unknown fails a filter on it."""
     matches = select(Movie.tmdb_id)
     if genres:
         matches = matches.where(Movie.genres.overlap(genres))
@@ -145,8 +151,12 @@ def movie_ids(
         matches = matches.where(Movie.year >= min_year)
     if max_year is not None:
         matches = matches.where(Movie.year <= max_year)
+    if min_runtime is not None:
+        matches = matches.where(Movie.runtime >= min_runtime)
     if max_runtime is not None:
         matches = matches.where(Movie.runtime <= max_runtime)
+    if languages:
+        matches = matches.where(Movie.original_language.in_(languages))
     return MovieIds(
         ids=list(session.scalars(matches.order_by(Movie.tmdb_votes.desc(), Movie.tmdb_id)))
     )
