@@ -19,7 +19,7 @@ Staff use the deployed site themselves, then look at the repo. This is the order
 
 | Min | What | Show |
 |---|---|---|
-| 0–2 | The problem and the slice | Spec sections 1–2 and the architecture diagram (section 4): four services over HTTP, one schema each, one origin through Caddy |
+| 0–2 | The problem and the slice | Spec sections 1–2 and the architecture diagram (section 4): four services over HTTP, one schema each, one origin through CloudFront (section 7: the UI from S3, `/api` to EC2, ACM certificate) |
 | 2–4 | Sign in and onboarding | A staff member signs in with Google in the private window and rates on **Rate**: the next movie adapts to their answers; "Haven't seen" and "Add to watchlist" |
 | 4–7 | For you | On the demo account: the list with match %, the method toggle (People like you / Predicted / Similar), the top pick's **Why you'll like it** naming their own ratings |
 | 7–9 | Movie page | Search a movie, open it: TMDB, IMDb and Metacritic scores, match %, Why you'll like it; rate it and see the list update |
@@ -29,7 +29,7 @@ Staff use the deployed site themselves, then look at the repo. This is the order
 | 17–20 | Questions | Spec sections 7 (cloud) and 9 (decisions) for the "why" questions |
 
 ## If something goes wrong
-- **The site does not answer:** the instance was probably stopped. Start it (above), carry on with the repo part meanwhile, and come back in a minute.
+- **The site loads but shows "could not load" everywhere:** the instance was probably stopped (the UI comes from S3, so it still loads). Start it (above), carry on with the repo part meanwhile, and come back in a minute.
 - **Ask or Why is slow or fails:** Bedrock trouble. Say what the user sees (NFR2), show the trace's error level in Langfuse, and move on.
 - **Google sign-in fails for a staff member:** use the demo account.
 - **Nothing on AWS works:** run the same flow on the local stack (`http://localhost:8080`).
@@ -37,4 +37,4 @@ Staff use the deployed site themselves, then look at the repo. This is the order
 ## Rehearsal checklist
 - [ ] Run the 20 minutes once on the deployed site with a timer, start to finish, out loud.
 - [ ] Every step above worked; note anything slow or confusing and fix it (or decide to skip it).
-- [ ] The answers to: why four services; why Postgres on EC2 and not RDS; how a deploy reaches EC2 without AWS keys in GitHub (OIDC); what happens when the instance stops; how v2 was shown to beat v1; what Langfuse shows; what the end-to-end test fakes and why.
+- [ ] The answers to: why four services; why Postgres on EC2 and not RDS; how a deploy reaches EC2 without AWS keys in GitHub (OIDC); what replaced Caddy and why CloudFront rather than a load balancer; how internal paths stay blocked (the CloudFront Function, the security group, the secret header); what happens when the instance stops; how v2 was shown to beat v1; what Langfuse shows; what the end-to-end test fakes and why.

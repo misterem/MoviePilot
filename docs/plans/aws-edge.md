@@ -83,6 +83,16 @@ As A for the UI and HTTPS; `/api/*` goes from CloudFront to an HTTP API whose ro
 5. **Rollback** (until step 6): put the A record back; Caddy is still serving with its certificate.
 6. After a stable day (or after the review, your call): stack update 2 closes 80/443; a release drops Caddy from production.
 
+## Decided
+- Option A, approved 2026-12-14. Local development keeps Caddy (`compose.yaml`, `npm run dev`, the e2e stack): no answer to the questions below, so the suggested default.
+- In production Caddy stays on 80/443 as the way back until you decide to remove it.
+
+## Changed while building
+- The CloudFront rule is added to the existing `moviepilot-web` group, not a new group on the instance: the stack's preview showed that changing the instance's groups might replace the instance.
+- The A record's TTL could not be lowered: Netlify only lets a record be deleted and added again, which would take the name off DNS for a moment. Skipped: during the switch both Caddy and CloudFront serve the same site, so the hour of mixed answers does no harm; a rollback would also take up to an hour.
+- The certificate came in its own stack update (`Edge=certificate`), the distribution in the next (`Edge=on`), each previewed as a change set first: only additions.
+- The first release with these changes ran from this branch on a Mac (`infra/aws/release.sh`), as in the deployment feature, so everything could be checked through CloudFront before the PR.
+
 ## Questions for you
 1. Locally: **keep Caddy** for `compose.yaml`, `npm run dev` and the e2e stack (my suggestion: production and local differ only at the edge, and the CloudFront rules get their own test), or a simpler stand-in?
 2. Did the staff say more: a specific service (ALB? API Gateway?), or just "not Caddy"?

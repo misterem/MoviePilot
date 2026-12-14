@@ -121,3 +121,5 @@ Not in the stack: the SSM parameters (you create them with `infra/aws/put-secret
 - The first deploy run could not sign in to AWS: this repository uses GitHub's immutable OIDC subjects (`repo:misterem@<owner id>/MoviePilot@<repo id>:ref:refs/heads/main`), and the role trusted the old form. The trust now names the immutable subject, which a renamed or re-created repository cannot match. Re-run, the deploy put the merge commit on the site (Status page). Roadmap: Done.
 - `aws cloudformation deploy` keeps a stack's earlier parameter values: a changed default in the template needs `--parameter-overrides`.
 
+## Later: AWS services instead of Caddy
+At the course staff's request, CloudFront (ACM certificate, the UI in S3, CloudFront Functions for routing) replaced Caddy in production; see [aws-edge.md](aws-edge.md). The sections above describe Caddy as it was.
