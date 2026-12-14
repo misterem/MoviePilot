@@ -84,8 +84,8 @@ As A for the UI and HTTPS; `/api/*` goes from CloudFront to an HTTP API whose ro
 6. After a stable day (or after the review, your call): stack update 2 closes 80/443; a release drops Caddy from production.
 
 ## Decided
-- Option A, approved 2026-12-14. Local development keeps Caddy (`compose.yaml`, `npm run dev`, the e2e stack): no answer to the questions below, so the suggested default.
-- In production Caddy stays on 80/443 as the way back until you decide to remove it.
+- Option A, approved 2026-12-14. Local development keeps Caddy (`compose.yaml`, `npm run dev`, the e2e stack): the suggested default, as the questions about local development, the staff's wishes and the review date got no answer.
+- In production Caddy stays on 80/443 as the way back until you decide to remove it. **That way back ends on 2027-03-07**, when Caddy's certificate expires: since the switch, its renewal checks reach CloudFront, so it cannot renew. Remove Caddy from production (step 6) before then.
 
 ## Changed while building
 - The CloudFront rule is added to the existing `moviepilot-web` group, not a new group on the instance: the stack's preview showed that changing the instance's groups might replace the instance.
@@ -93,14 +93,14 @@ As A for the UI and HTTPS; `/api/*` goes from CloudFront to an HTTP API whose ro
 - The certificate came in its own stack update (`Edge=certificate`), the distribution in the next (`Edge=on`), each previewed as a change set first: only additions.
 - The first release with these changes ran from this branch on a Mac (`infra/aws/release.sh`), as in the deployment feature, so everything could be checked through CloudFront before the PR.
 
-## Questions for you
-1. Locally: **keep Caddy** for `compose.yaml`, `npm run dev` and the e2e stack (my suggestion: production and local differ only at the edge, and the CloudFront rules get their own test), or a simpler stand-in?
-2. Did the staff say more: a specific service (ALB? API Gateway?), or just "not Caddy"?
-3. When is the review? It decides whether step 6 happens before or after it.
-
 ## Checked on AWS (2026-12-14)
 - Before the switch, through CloudFront with the real name (`curl --resolve`): Amazon certificate for the subdomain; http → https; UI pages 200 from S3, a missing built file 404; the four health checks and a search 200; `/me` signed out 401 `problem+json`; the recompute path (also `%70rofiles`) and unknown `/api` paths 404 `problem+json` from the edge; a service port straight from the internet times out.
 - On the instance: a request with CloudFront's header but not our secret → 403 `forbidden_origin`; without CloudFront's header and between services on the Docker network → 200.
 - After the switch, in a browser on the site: served by CloudFront; Google sign-in; rating (4 movies on Rate); For you with Why you'll like it; Ask (3 picks with reasons in ~10 s); only Google's `g_state` cookie is visible to scripts (the session cookie stays HttpOnly). Failure cases: Ask with 2 characters 422, a missing movie 404 `movie_not_found`, the OMDB reservation with a wrong secret 401 (the Lambda's route reaches catalog).
 - Not checked here: a service down behind CloudFront (stopping one on the live site was refused; the e2e test covers ai down locally), and the Lambda's next scheduled run.
 - Found: the live schedule `moviepilot-omdb-hourly` is `rate(6 hour)`, while the template says `rate(1 hour)`: changed outside the stack. Left as it is.
+
+## After review
+- `/api/<service>` with no slash after it fell to the `/api/*` behavior, whose origin is the UI bucket, and the function rewrote it to `/`: CloudFront answered with the bucket's file list (only the public UI build). The function now answers 404 for it, and the distribution may no longer list the bucket at all (a missing file is S3's 403 instead of 404).
+- The CloudFront Function tests fail instead of skipping when Node is missing in CI; `release.sh` removes the UI build folder on any exit.
+- Known limits, left as they are: the services see the EC2 host name, not the site's (CloudFront keeps `Host` for the origin), so a trailing-slash redirect would point at the instance's address; the UI never makes one. The origin check relies on CloudFront always adding `X-Amz-Cf-Id`, which it does and which another distribution cannot remove. `Edge=off` is not a way back: the stack cannot delete the web bucket while it holds files.
