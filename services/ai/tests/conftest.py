@@ -90,6 +90,8 @@ class FakeRecommender:
             body = json.loads(request.content)
             self.ranks.append({"query": dict(request.url.params), "body": body})
             items = [m for m in self.ranked if m["tmdb_id"] in body["ids"]][: body["limit"]]
+            based_on = self.neighbours[: body.get("based_on", 0)]
+            items = [m | {"based_on": based_on} for m in items]
             return httpx2.Response(200, json={"items": items, "method": "predicted"})
         tmdb_id = int(request.url.path.split("/")[-2])
         return httpx2.Response(200, json={"tmdb_id": tmdb_id, "items": self.neighbours})
