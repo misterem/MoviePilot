@@ -11,6 +11,7 @@ import { MoviePage } from "./movies/MoviePage";
 import { Sparkle } from "./Sparkle";
 import { StatusPage } from "./StatusPage";
 import { usePageTitle } from "./usePageTitle";
+import { Wordmark } from "./Wordmark";
 
 export function App() {
   const { pathname } = useLocation();
@@ -24,7 +25,7 @@ export function App() {
       <div className="page">
         <header>
           <Link to="/" className="wordmark">
-            MoviePilot
+            <Wordmark />
           </Link>
           <nav aria-label="Main">
             <NavLink to="/" end>

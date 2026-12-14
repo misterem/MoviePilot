@@ -26,6 +26,13 @@ test("every page has the main navigation", () => {
   expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask AI", "Rate"]);
 });
 
+test("the logo is a link home named MoviePilot", () => {
+  renderAt("/browse");
+  const home = screen.getByRole("link", { name: "MoviePilot" });
+  expect(home.getAttribute("href")).toBe("/");
+  expect(within(home).getByRole("img", { name: "MoviePilot" })).toBeTruthy();
+});
+
 test("moving to another page works when scrollTo returns a promise, as in newer browsers", async () => {
   vi.stubGlobal("scrollTo", () => Promise.resolve());
   vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 503 })));
