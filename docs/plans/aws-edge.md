@@ -97,3 +97,10 @@ As A for the UI and HTTPS; `/api/*` goes from CloudFront to an HTTP API whose ro
 1. Locally: **keep Caddy** for `compose.yaml`, `npm run dev` and the e2e stack (my suggestion: production and local differ only at the edge, and the CloudFront rules get their own test), or a simpler stand-in?
 2. Did the staff say more: a specific service (ALB? API Gateway?), or just "not Caddy"?
 3. When is the review? It decides whether step 6 happens before or after it.
+
+## Checked on AWS (2026-12-14)
+- Before the switch, through CloudFront with the real name (`curl --resolve`): Amazon certificate for the subdomain; http → https; UI pages 200 from S3, a missing built file 404; the four health checks and a search 200; `/me` signed out 401 `problem+json`; the recompute path (also `%70rofiles`) and unknown `/api` paths 404 `problem+json` from the edge; a service port straight from the internet times out.
+- On the instance: a request with CloudFront's header but not our secret → 403 `forbidden_origin`; without CloudFront's header and between services on the Docker network → 200.
+- After the switch, in a browser on the site: served by CloudFront; Google sign-in; rating (4 movies on Rate); For you with Why you'll like it; Ask (3 picks with reasons in ~10 s); only Google's `g_state` cookie is visible to scripts (the session cookie stays HttpOnly). Failure cases: Ask with 2 characters 422, a missing movie 404 `movie_not_found`, the OMDB reservation with a wrong secret 401 (the Lambda's route reaches catalog).
+- Not checked here: a service down behind CloudFront (stopping one on the live site was refused; the e2e test covers ai down locally), and the Lambda's next scheduled run.
+- Found: the live schedule `moviepilot-omdb-hourly` is `rate(6 hour)`, while the template says `rate(1 hour)`: changed outside the stack. Left as it is.
