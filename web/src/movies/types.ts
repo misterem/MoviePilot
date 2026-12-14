@@ -16,6 +16,8 @@ export interface MovieDetail extends MovieSummary {
   overview: string | null;
   tmdb_score: number | null;
   metacritic: number | null;
+  /** ISO 639-1, e.g. "ja". */
+  original_language: string | null;
 }
 
 export interface MoviePageResult {

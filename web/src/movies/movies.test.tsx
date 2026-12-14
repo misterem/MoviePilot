@@ -18,6 +18,7 @@ const ARRIVAL: MovieDetail = {
   overview: "A linguist meets silent ships.",
   tmdb_score: 7.6,
   metacritic: 81,
+  original_language: "en",
 };
 const BARE: MovieDetail = {
   ...ARRIVAL,
@@ -33,6 +34,7 @@ const BARE: MovieDetail = {
   overview: null,
   tmdb_score: null,
   metacritic: null,
+  original_language: null,
 };
 
 let requests: URL[];
@@ -152,6 +154,7 @@ test("the movie page shows details and scores", async () => {
     expect(screen.getByText(text)).toBeTruthy();
   }
   expect(screen.getByText("Denis Villeneuve")).toBeTruthy();
+  expect(screen.getByText("Language").nextElementSibling?.textContent).toBe("English");
   await vi.waitFor(() => expect(document.title).toBe("Arrival | MoviePilot"));
 });
 
@@ -161,6 +164,7 @@ test("the movie page works with everything missing", async () => {
   expect(screen.getAllByText("—")).toHaveLength(3);
   expect(screen.getByText("No description yet.")).toBeTruthy();
   expect(screen.queryByText("Director")).toBeNull();
+  expect(screen.queryByText("Language")).toBeNull();
 });
 
 test("the IMDb score links to the movie on IMDb, in a new tab", async () => {

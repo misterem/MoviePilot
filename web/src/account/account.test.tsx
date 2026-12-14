@@ -25,6 +25,7 @@ function movie(tmdb_id: number, title: string): MovieDetail {
     overview: `${title} overview.`,
     tmdb_score: null,
     metacritic: null,
+    original_language: null,
   };
 }
 
