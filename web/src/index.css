@@ -1,4 +1,5 @@
-/* Colors: personal things (match %, your stars) are --bulb; everyone else's are --text. */
+/* Colors: the MoviePilot wordmark and personal things (match %, your stars) are --bulb;
+   everyone else's are --text. */
 :root {
   --house: #24122b;
   --raised: #33203b;
@@ -38,15 +39,11 @@ a:hover {
   outline-offset: 2px;
 }
 
-h1,
-.wordmark {
+h1 {
+  margin: 0 0 1rem;
   font-family: var(--title-font);
   font-weight: 800;
   line-height: 1;
-}
-
-h1 {
-  margin: 0 0 1rem;
   font-size: 3.5rem;
 }
 
@@ -80,9 +77,16 @@ header {
   padding: 1.25rem 0;
 }
 
+/* The logo: yellow, and one line of the header tall. */
 .wordmark {
-  font-size: 2.125rem;
-  text-decoration: none;
+  display: flex;
+  flex: none;
+  color: var(--bulb);
+}
+
+.wordmark-logo {
+  height: 1.875rem;
+  fill: currentColor;
 }
 
 nav {
