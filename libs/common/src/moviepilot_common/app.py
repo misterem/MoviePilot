@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, text
 
 from .errors import PROBLEM_JSON, Problem, install_error_handlers
+from .origin import OriginCheck, origin_secret
 
 
 class Health(BaseModel):
@@ -36,6 +37,8 @@ def create_base_app(name: str, engine: Engine, routers: Iterable[APIRouter] = ()
 
     for router in routers:
         app.include_router(router)
+    if secret := origin_secret():
+        app.add_middleware(OriginCheck, secret=secret)
     return app
 
 
