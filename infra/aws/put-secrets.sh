@@ -35,6 +35,9 @@ for name in POSTGRES_PASSWORD USERS_RATINGS_DB_PASSWORD CATALOG_DB_PASSWORD \
   RECOMMENDER_DB_PASSWORD AI_DB_PASSWORD JWT_SECRET INTERNAL_SECRET ENRICHER_SECRET; do
   if exists "$name"; then echo "  kept /moviepilot/$name"; else openssl rand -hex 32 | put "$name" SecureString; fi
 done
+# CloudFront sends it to the services; CloudFormation reads it into the distribution, and can read
+# only a plain String there. Anyone who can read the distribution sees it anyway.
+if exists ORIGIN_SECRET; then echo "  kept /moviepilot/ORIGIN_SECRET"; else openssl rand -hex 32 | put ORIGIN_SECRET String; fi
 
 ask() {  # name, type, prompt
   if exists "$1"; then echo "  kept /moviepilot/$1"; return; fi

@@ -6,6 +6,8 @@
 #  3. the OMDB Lambda → the new image (once the stack has it)
 #  4. if the instance is running: deploy.sh through SSM Run Command. If it is stopped: nothing; its
 #     next boot pulls "latest" and the release files.
+#  5. the UI build → the web bucket behind CloudFront (once the stack has it), after the services,
+#     so the new UI does not call an API that is not there yet.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 STACK=${STACK:-moviepilot}
@@ -21,6 +23,8 @@ bucket=$(output BucketName)
 instance=$(output InstanceId)
 registry=$(output Registry)
 function=$(output OmdbFunctionName)
+web_bucket=$(output WebBucketName)
+distribution=$(output DistributionId)
 
 aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
 
@@ -36,10 +40,13 @@ for service in users-ratings catalog recommender ai; do
   build "$service" -f services/Dockerfile --build-arg "SERVICE=$service" .
 done
 build web --build-arg "VERSION=$version" web
+ui=$(mktemp -d)
+docker buildx build --platform linux/arm64 --target dist --build-arg "VERSION=$version" \
+  --output "type=local,dest=$ui" web
 build omdb-enricher -f jobs/omdb-enricher/Dockerfile.lambda .
 
 staging=$(mktemp -d)
-trap 'rm -rf "$staging"' EXIT
+trap 'rm -rf "$staging" "$ui"' EXIT
 mkdir -p "$staging/infra/postgres" "$staging/infra/aws/ec2"
 cp compose.yaml "$staging/"
 cp infra/postgres/init.sh infra/postgres/refresh-collation.sql "$staging/infra/postgres/"
@@ -56,9 +63,25 @@ if [[ -n "$function" && "$function" != "None" ]]; then
   echo "Lambda $function now runs $version"
 fi
 
+# The UI in S3. Built files have a new name in every release: cached for a year, and the old ones
+# stay for pages still open on them. index.html is checked on every visit and refreshed at the edge.
+publish_ui() {
+  [[ -n "$web_bucket" && "$web_bucket" != None ]] || return 0
+  aws s3 sync --only-show-errors "$ui/assets/" "s3://$web_bucket/assets/" \
+    --cache-control "public, max-age=31536000, immutable"
+  aws s3 sync --only-show-errors --delete "$ui/" "s3://$web_bucket/" \
+    --exclude "assets/*" --exclude index.html --cache-control "public, max-age=300"
+  aws s3 cp --only-show-errors "$ui/index.html" "s3://$web_bucket/index.html" \
+    --cache-control "no-cache"
+  aws cloudfront create-invalidation --distribution-id "$distribution" --paths /index.html \
+    --query Invalidation.Id --output text >/dev/null
+  echo "UI $version uploaded to s3://$web_bucket"
+}
+
 state=$(aws ec2 describe-instances --instance-ids "$instance" \
   --query 'Reservations[0].Instances[0].State.Name' --output text)
 if [[ "$state" != running ]]; then
+  publish_ui
   echo "::notice::The instance is $state (the course account stops it on a schedule). Its next boot runs $version."
   exit 0
 fi
@@ -82,4 +105,5 @@ done
 aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance" \
   --query '[StandardOutputContent, StandardErrorContent]' --output text
 [[ "$status" == Success ]] || { echo "::error::Deploy ended with status $status"; exit 1; }
+publish_ui
 echo "Deployed $version"
