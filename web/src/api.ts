@@ -9,9 +9,23 @@ export class ApiError extends Error {
   }
 }
 
+/** A signal that aborts when either one does. AbortSignal.any is missing before Safari 17.4. */
+function eitherSignal(a: AbortSignal, b: AbortSignal): AbortSignal {
+  if (typeof AbortSignal.any === "function") return AbortSignal.any([a, b]);
+  const controller = new AbortController();
+  for (const signal of [a, b]) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+  }
+  return controller.signal;
+}
+
 export async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    signal: eitherSignal(signal, AbortSignal.timeout(10_000)),
   });
   if (!response.ok) throw new ApiError(response.status);
   return (await response.json()) as T;
@@ -30,7 +44,7 @@ export async function sendJson<T = undefined>(
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+      ? eitherSignal(signal, AbortSignal.timeout(timeout))
       : AbortSignal.timeout(timeout),
   });
   if (!response.ok) throw new ApiError(response.status);
