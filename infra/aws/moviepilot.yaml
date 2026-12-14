@@ -1,8 +1,9 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  MoviePilot: one EC2 instance running docker compose (Caddy, four services, Postgres on its own
-  EBS volume), images in ECR, backups and release files in S3, and the OMDB job as an hourly
-  Lambda. The account is shared, so every name starts with moviepilot.
+  MoviePilot: CloudFront (HTTPS with an ACM certificate) serves the UI from S3 and sends /api to
+  one EC2 instance running docker compose (four services, Postgres on its own EBS volume); images
+  in ECR, backups and release files in S3, and the OMDB job as an hourly Lambda. The account is
+  shared, so every name starts with moviepilot.
 
 Parameters:
   AmiId:
@@ -31,8 +32,23 @@ Parameters:
     Default: "false"
     AllowedValues: ["true", "false"]
 
+  Edge:
+    Type: String
+    # The HTTPS front: "certificate" asks ACM for the site's certificate (validated by a DNS
+    # record you add; the stack waits for it), "on" adds the CloudFront distribution in front of
+    # the site. The domain comes from SSM, so it stays out of the repository.
+    Default: "off"
+    AllowedValues: ["off", certificate, "on"]
+  CloudFrontPrefixList:
+    Type: String
+    # com.amazonaws.global.cloudfront.origin-facing in us-east-1: CloudFront's addresses toward
+    # origins. aws ec2 describe-managed-prefix-lists shows it.
+    Default: pl-3b927c52
+
 Conditions:
   WithLambda: !Equals [!Ref CreateOmdbLambda, "true"]
+  WithCertificate: !Not [!Equals [!Ref Edge, "off"]]
+  WithCdn: !Equals [!Ref Edge, "on"]
 
 Resources:
   # ---------- Storage ----------
@@ -349,6 +365,280 @@ Resources:
         - {Key: Name, Value: moviepilot}
         - {Key: Project, Value: moviepilot}
 
+  # A rule of moviepilot-web, not a group of its own: changing the instance's groups through the
+  # stack may replace the instance. CloudFront's prefix list counts as ~55 of the group's 60 rules.
+  CloudFrontIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !GetAtt WebSecurityGroup.GroupId
+      # users-ratings 8001, catalog 8002, recommender 8003, ai 8004 (infra/aws/compose.prod.yaml).
+      # Any CloudFront distribution comes from these addresses, so the services also check that a
+      # request carries our secret header (ORIGIN_SECRET).
+      IpProtocol: tcp
+      FromPort: 8001
+      ToPort: 8004
+      SourcePrefixListId: !Ref CloudFrontPrefixList
+      Description: CloudFront to the services
+
+  # ---------- HTTPS front: CloudFront, the UI in S3 ----------
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: WithCertificate
+    Properties:
+      DomainName: "{{resolve:ssm:/moviepilot/SITE_ADDRESS}}"
+      # A CNAME record you add where the domain's DNS is (Netlify); the stack events show it.
+      ValidationMethod: DNS
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  # The React build, written by infra/aws/release.sh and read only by the distribution.
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Condition: WithCdn
+    Properties:
+      BucketName: !Sub moviepilot-web-${AWS::AccountId}
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: WithCdn
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: HttpsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt WebBucket.Arn, !Sub "${WebBucket.Arn}/*"]
+            Condition: {Bool: {aws:SecureTransport: "false"}}
+          # Read only, no listing: a missing file is S3's 403.
+          - Sid: OurDistribution
+            Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: [!GetAtt WebBucket.Arn, !Sub "${WebBucket.Arn}/*"]
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+
+  WebOriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Condition: WithCdn
+    Properties:
+      OriginAccessControlConfig:
+        Name: moviepilot-web
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # Viewer request, every path that is not /api: client routes get the UI's index.html. A path
+  # with a file extension is served as it is, so a missing file is an error (S3's 403), not the UI
+  # (built files have a new name in every release).
+  UiFunction:
+    Type: AWS::CloudFront::Function
+    Condition: WithCdn
+    Properties:
+      Name: moviepilot-ui
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Client routes get index.html
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var name = request.uri.substring(request.uri.lastIndexOf("/") + 1);
+          if (name.indexOf(".") === -1) {
+            request.uri = "/index.html";
+          }
+          return request;
+        }
+
+  # Viewer request, /api/*: what Caddy's routes did. /api/<service>/x goes to that service as /x
+  # (its uvicorn adds the prefix back with --root-path). The internal recompute
+  # (users-ratings calls it on the Docker network; it also needs INTERNAL_SECRET) and unknown
+  # paths are answered here with a 404 problem, and never reach the instance.
+  ApiFunction:
+    Type: AWS::CloudFront::Function
+    Condition: WithCdn
+    Properties:
+      Name: moviepilot-api
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Strips /api/<service>; 404 for internal and unknown paths
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        var SERVICES = ["users-ratings", "catalog", "recommender", "ai"];
+
+        function notFound() {
+          return {
+            statusCode: 404,
+            statusDescription: "Not Found",
+            headers: {
+              "content-type": { value: "application/problem+json" },
+              "cache-control": { value: "no-store" }
+            },
+            body: {
+              encoding: "text",
+              data: '{"type":"urn:moviepilot:problem:not_found","title":"Not Found","status":404}'
+            }
+          };
+        }
+
+        function handler(event) {
+          var request = event.request;
+          // /api/<service> needs the slash after it: without one the path falls to the /api/*
+          // behavior, whose origin is the UI bucket.
+          var match = /^\/api\/([^\/]+)(\/.*)$/.exec(request.uri);
+          if (!match || SERVICES.indexOf(match[1]) === -1) {
+            return notFound();
+          }
+          var rest = match[2];
+          // The path as the service will route it: decoded, without doubled slashes.
+          var routed;
+          try {
+            routed = decodeURIComponent(rest).replace(/\/+/g, "/");
+          } catch (e) {
+            return notFound();
+          }
+          if (match[1] === "recommender" && (routed === "/profiles" || routed.indexOf("/profiles/") === 0)) {
+            return notFound();
+          }
+          request.uri = rest;
+          return request;
+        }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: WithCdn
+    Properties:
+      DistributionConfig:
+        Comment: MoviePilot - the UI from S3, /api to the services on EC2
+        Enabled: true
+        Aliases: ["{{resolve:ssm:/moviepilot/SITE_ADDRESS}}"]
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        # North America and Europe edges only (cheapest).
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOriginAccess.Id
+            S3OriginConfig: {OriginAccessIdentity: ""}
+          - Id: users-ratings
+            # The Elastic IP's public DNS name. Plain HTTP; the ports are open only to CloudFront
+            # (CloudFrontIngress), and the secret header shows the request came through ours.
+            DomainName: !Sub
+              - ec2-${Dashed}.compute-1.amazonaws.com
+              - Dashed: !Join ["-", !Split [".", !Ref ElasticIp]]
+            OriginCustomHeaders:
+              - {HeaderName: X-Origin-Verify, HeaderValue: "{{resolve:ssm:/moviepilot/ORIGIN_SECRET}}"}
+            # One quick try: a stopped instance gives a 502/504 within the UI's 10 s wait.
+            ConnectionAttempts: 1
+            ConnectionTimeout: 5
+            # Ask takes up to 15 s (NFR3).
+            CustomOriginConfig: {OriginProtocolPolicy: http-only, HTTPPort: 8001, OriginReadTimeout: 30, OriginKeepaliveTimeout: 5}
+          - Id: catalog
+            DomainName: !Sub
+              - ec2-${Dashed}.compute-1.amazonaws.com
+              - Dashed: !Join ["-", !Split [".", !Ref ElasticIp]]
+            OriginCustomHeaders:
+              - {HeaderName: X-Origin-Verify, HeaderValue: "{{resolve:ssm:/moviepilot/ORIGIN_SECRET}}"}
+            # One quick try: a stopped instance gives a 502/504 within the UI's 10 s wait.
+            ConnectionAttempts: 1
+            ConnectionTimeout: 5
+            # Ask takes up to 15 s (NFR3).
+            CustomOriginConfig: {OriginProtocolPolicy: http-only, HTTPPort: 8002, OriginReadTimeout: 30, OriginKeepaliveTimeout: 5}
+          - Id: recommender
+            DomainName: !Sub
+              - ec2-${Dashed}.compute-1.amazonaws.com
+              - Dashed: !Join ["-", !Split [".", !Ref ElasticIp]]
+            OriginCustomHeaders:
+              - {HeaderName: X-Origin-Verify, HeaderValue: "{{resolve:ssm:/moviepilot/ORIGIN_SECRET}}"}
+            # One quick try: a stopped instance gives a 502/504 within the UI's 10 s wait.
+            ConnectionAttempts: 1
+            ConnectionTimeout: 5
+            # Ask takes up to 15 s (NFR3).
+            CustomOriginConfig: {OriginProtocolPolicy: http-only, HTTPPort: 8003, OriginReadTimeout: 30, OriginKeepaliveTimeout: 5}
+          - Id: ai
+            DomainName: !Sub
+              - ec2-${Dashed}.compute-1.amazonaws.com
+              - Dashed: !Join ["-", !Split [".", !Ref ElasticIp]]
+            OriginCustomHeaders:
+              - {HeaderName: X-Origin-Verify, HeaderValue: "{{resolve:ssm:/moviepilot/ORIGIN_SECRET}}"}
+            # One quick try: a stopped instance gives a 502/504 within the UI's 10 s wait.
+            ConnectionAttempts: 1
+            ConnectionTimeout: 5
+            # Ask takes up to 15 s (NFR3).
+            CustomOriginConfig: {OriginProtocolPolicy: http-only, HTTPPort: 8004, OriginReadTimeout: 30, OriginKeepaliveTimeout: 5}
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          # Managed CachingOptimized: follows the Cache-Control release.sh gives each file.
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          FunctionAssociations:
+            - {EventType: viewer-request, FunctionARN: !GetAtt UiFunction.FunctionARN}
+        CacheBehaviors:
+          - PathPattern: /api/users-ratings/*
+            TargetOriginId: users-ratings
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            # Managed CachingDisabled, and AllViewerExceptHostHeader: every cookie, header and
+            # query string reaches the service; nothing is cached.
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt ApiFunction.FunctionARN}
+          - PathPattern: /api/catalog/*
+            TargetOriginId: catalog
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt ApiFunction.FunctionARN}
+          - PathPattern: /api/recommender/*
+            TargetOriginId: recommender
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt ApiFunction.FunctionARN}
+          - PathPattern: /api/ai/*
+            TargetOriginId: ai
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt ApiFunction.FunctionARN}
+          # Any other /api path: the function answers 404; nothing reaches an origin.
+          - PathPattern: /api/*
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt ApiFunction.FunctionARN}
+      Tags: [{Key: Project, Value: moviepilot}]
+
   # ---------- GitHub Actions ----------
   GitHubDeployRole:
     Type: AWS::IAM::Role
@@ -409,6 +699,26 @@ Resources:
                 Action: [lambda:UpdateFunctionCode, lambda:GetFunction]
                 Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:moviepilot-omdb-enricher
       Tags: [{Key: Project, Value: moviepilot}]
+
+  # Only with the distribution: release.sh uploads the UI build and refreshes index.html.
+  GitHubDeployWebPolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: WithCdn
+    Properties:
+      RoleName: !Ref GitHubDeployRole
+      PolicyName: moviepilot-deploy-web
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource: !GetAtt WebBucket.Arn
+          - Effect: Allow
+            Action: [s3:PutObject, s3:DeleteObject]
+            Resource: !Sub "${WebBucket.Arn}/*"
+          - Effect: Allow
+            Action: cloudfront:CreateInvalidation
+            Resource: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}
 
   # ---------- OMDB job ----------
   OmdbLambdaRole:
@@ -513,7 +823,7 @@ Outputs:
   InstanceId:
     Value: !Ref Instance
   ElasticIp:
-    Description: Point the subdomain's A record here
+    Description: The instance's address (the origin of /api; before CloudFront, the A record)
     Value: !Ref ElasticIp
   Registry:
     Value: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com
@@ -522,3 +832,12 @@ Outputs:
     Value: !GetAtt GitHubDeployRole.Arn
   OmdbFunctionName:
     Value: !If [WithLambda, !Ref OmdbFunction, ""]
+  CertificateArn:
+    Value: !If [WithCertificate, !Ref Certificate, ""]
+  WebBucketName:
+    Value: !If [WithCdn, !Ref WebBucket, ""]
+  DistributionId:
+    Value: !If [WithCdn, !Ref Distribution, ""]
+  DistributionDomain:
+    Description: Point the subdomain's CNAME record here
+    Value: !If [WithCdn, !GetAtt Distribution.DomainName, ""]

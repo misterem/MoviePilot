@@ -21,18 +21,35 @@ services:
 
   users-ratings:
     logging: *logging
+    # CloudFront's origin for /api/users-ratings/* (only CloudFront may connect: security group).
+    ports: ["8001:8000"]
+    environment:
+      # Requests through CloudFront must carry our distribution's header (libs/common origin.py).
+      ORIGIN_SECRET: ${ORIGIN_SECRET:?run infra/aws/put-secrets.sh}
   catalog:
     logging: *logging
+    # CloudFront's origin for /api/catalog/* (only CloudFront may connect: security group).
+    ports: ["8002:8000"]
+    environment:
+      # Requests through CloudFront must carry our distribution's header (libs/common origin.py).
+      ORIGIN_SECRET: ${ORIGIN_SECRET:?run infra/aws/put-secrets.sh}
   recommender:
     logging: *logging
+    # CloudFront's origin for /api/recommender/* (only CloudFront may connect: security group).
+    ports: ["8003:8000"]
+    environment:
+      # Requests through CloudFront must carry our distribution's header (libs/common origin.py).
+      ORIGIN_SECRET: ${ORIGIN_SECRET:?run infra/aws/put-secrets.sh}
     volumes: !override
       # On the data volume; sync-model.sh copies it from S3 at boot and deploy.
       - /mnt/data/models:/models:ro
   ai:
     logging: *logging
+    ports: ["8004:8000"]
     # The Bedrock API key from SSM, not ~/.aws (the instance role has no Bedrock permission).
     volumes: !reset []
     environment:
+      ORIGIN_SECRET: ${ORIGIN_SECRET:?run infra/aws/put-secrets.sh}
       AWS_PROFILE: ""
       LANGFUSE_ENVIRONMENT: production
 
@@ -43,6 +60,7 @@ services:
     environment:
       AWS_PROFILE: ""
 
+  # Caddy: the site's address until DNS points at CloudFront, and the way back (rollback).
   web:
     logging: *logging
     ports: !override

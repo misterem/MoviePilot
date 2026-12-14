@@ -72,7 +72,7 @@ It trains on 80 % of the MovieLens users, compares v2 with v1 on 10 % it never s
 On the deployed site: `infra/aws/put-model.sh` uploads the file to S3, and the next deploy or boot copies it to the instance (`--remove` takes it away again).
 
 ## Deploy to AWS
-The site runs on one EC2 instance (see [spec section 7](docs/spec.md#7-cloud-architecture)). Everything is in the CloudFormation stack `moviepilot` (`infra/aws/moviepilot.yaml`, region `us-east-1`). A merge to `main` deploys by itself (`.github/workflows/deploy.yml`).
+CloudFront serves the site: the UI from S3, `/api` from one EC2 instance (see [spec section 7](docs/spec.md#7-cloud-architecture)). Everything is in the CloudFormation stack `moviepilot` (`infra/aws/moviepilot.yaml`, region `us-east-1`). A merge to `main` deploys by itself (`.github/workflows/deploy.yml`).
 
 **Once, to set it up** (with AWS credentials that may create IAM roles):
 
@@ -84,16 +84,23 @@ infra/aws/push-local-db.sh    # optional: the local database becomes the newest 
 infra/aws/release.sh          # images, release files, deploy (needs Docker buildx)
 aws cloudformation deploy --stack-name moviepilot --template-file infra/aws/moviepilot.yaml \
   --capabilities CAPABILITY_NAMED_IAM --tags Project=moviepilot --parameter-overrides CreateOmdbLambda=true
+# The HTTPS front. First the certificate: the stack waits until you add the validation CNAME
+# (aws acm describe-certificate --certificate-arn <CertificateArn output> shows it) where the DNS is.
+aws cloudformation deploy --stack-name moviepilot --template-file infra/aws/moviepilot.yaml \
+  --capabilities CAPABILITY_NAMED_IAM --tags Project=moviepilot --parameter-overrides Edge=certificate
+aws cloudformation deploy --stack-name moviepilot --template-file infra/aws/moviepilot.yaml \
+  --capabilities CAPABILITY_NAMED_IAM --tags Project=moviepilot --parameter-overrides Edge=on
+infra/aws/release.sh          # again: now it also uploads the UI to the web bucket
 ```
 
-Then: an A record for the domain → the stack's `ElasticIp` output; `https://<domain>` in the Google client's JavaScript origins; the GitHub repository variable `AWS_DEPLOY_ROLE_ARN` = the `DeployRoleArn` output. With the site deployed, stop running the OMDB job locally: the Lambda uses the same key's daily calls.
+Then: a CNAME record for the domain → the stack's `DistributionDomain` output (keep the certificate's validation record: ACM renews with it); `https://<domain>` in the Google client's JavaScript origins; the GitHub repository variable `AWS_DEPLOY_ROLE_ARN` = the `DeployRoleArn` output. With the site deployed, stop running the OMDB job locally: the Lambda uses the same key's daily calls.
 
 **Day to day:**
 - Which commit is live: the site's **Status** page shows it, linked to GitHub ("local build" when built locally).
 - The course account stops the instance several times a day. Start it with `aws ec2 start-instances --instance-ids <InstanceId>`; the site is back within a minute, with no other step.
 - A shell on the instance: `aws ssm start-session --target <InstanceId>` (needs the Session Manager plugin). The app is in `/opt/moviepilot`; logs are in CloudWatch (`/moviepilot/app`) and `journalctl -u moviepilot`.
 - Backups go to `s3://<BucketName>/backups/` at boot, before each deploy and every 2 hours. On the instance: `sudo bash /opt/moviepilot/infra/aws/ec2/restore.sh --check` restores the newest into a scratch database and compares row counts; without `--check` it replaces the live database (optionally a named backup: `restore.sh backups/<file>.dump`).
-- Changed a secret: `infra/aws/put-secrets.sh --replace NAME`, then deploy again (Actions → Deploy → Run workflow). Database passwords are refused: Postgres keeps the old one. To change one, run `ALTER ROLE <role> PASSWORD '<new>'` in the database first (`docker compose exec postgres psql -U postgres` on the instance), then set the same value with `aws ssm put-parameter --overwrite`, then deploy.
+- Changed a secret: `infra/aws/put-secrets.sh --replace NAME`, then deploy again (Actions → Deploy → Run workflow). `ORIGIN_SECRET` is also copied into the CloudFront distribution, and CloudFormation reads it again only when the distribution itself changes; until both have the new value, `/api` answers `403 forbidden_origin`. Change it only if it leaked. Database passwords are refused: Postgres keeps the old one. To change one, run `ALTER ROLE <role> PASSWORD '<new>'` in the database first (`docker compose exec postgres psql -U postgres` on the instance), then set the same value with `aws ssm put-parameter --overwrite`, then deploy.
 - Postgres warns `collation version mismatch` (the image moved to a newer Debian release, so text sorts differently): back up with `sudo bash /opt/moviepilot/infra/aws/ec2/backup.sh collation`, then run `sudo docker exec -i moviepilot-postgres-1 psql -U postgres -X -f - < /opt/moviepilot/infra/postgres/refresh-collation.sql`. Locally the same with `docker compose exec -T postgres psql -U postgres -X -f - < infra/postgres/refresh-collation.sql`. The image in `compose.yaml` is pinned to a pgvector version and a Debian release so this happens only when someone changes the pin.
 - A bad release: images tagged `latest` have already moved, so the next boot would pull them too. Roll back by reverting the change on `main`; the revert deploys like any merge. Every image is also tagged with its commit, in ECR.
 - A new instance through the stack (a new AMI or zone) would fail, because the data volume is still attached to the old one. Stop the instance, detach `moviepilot-data`, then update the stack; the new instance restores from the volume, or from S3 if the volume is new.
@@ -125,7 +132,7 @@ The main flow end to end (Playwright), as CI runs it: `scripts/e2e.sh`. It start
 | `jobs/omdb-enricher` | Gets scores from OMDB through catalog's API |
 | `libs/common` | Setup shared by the services; no business logic |
 | `contracts/openapi` | Committed API contracts, exported from the code |
-| `web` | React UI and the Caddy config that serves it and the APIs |
+| `web` | React UI, and the Caddy config that serves it and the APIs locally (CloudFront does in production) |
 | `e2e` | The Playwright end-to-end test, its made-up movies and settings |
 | `infra/postgres` | Creates one role and schema per service on first start |
 | `infra/aws` | The CloudFormation stack, the scripts that run on EC2, and release and setup scripts |
