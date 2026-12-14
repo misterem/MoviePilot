@@ -90,7 +90,7 @@ flowchart LR
 | **recommender** | Movie embeddings (embed job), taste profile, match %, ranked recommendations and the rate feed; trains v2 offline (train job). **One API for every method and model version** | `movie_vectors`, `taste_profiles`, `recommendations`; the v2 model file (S3) |
 | **ai** | LangGraph agent (`/agent/ask`) and RAG explanations (`/explanations`); Langfuse tracing | `explanations` cache, `explanation_usage`, `agent_usage`; Claude client |
 
-Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: Caddy serves the UI and forwards `/api/<service>/*`. Because Caddy forwards every path, calls between services and from jobs carry a shared secret (`INTERNAL_SECRET`, `ENRICHER_SECRET`), and a user's own data is only under `/me`, taken from the session cookie.
+Rules: one Postgres (a container on EC2) with **a schema per service**. A service never reads another's schema; it uses HTTP. Each service has its own Postgres role that can access only its schema, and its own Alembic migrations, run at startup. Each service publishes `contracts/openapi/<service>.json`. `libs/common` holds shared setup only (errors, health, settings, DB connection). The browser uses one origin: in production CloudFront serves the UI from S3 and forwards `/api/<service>/*` to the services (locally, Caddy does the same). Because every path under a service is forwarded, calls between services and from jobs carry a shared secret (`INTERNAL_SECRET`, `ENRICHER_SECRET`), and a user's own data is only under `/me`, taken from the session cookie.
 
 **Recommender versions (a new one is a new `?method=` value; existing calls do not change):**
 - **v1 content-based:** one embedding per movie (Titan Text Embeddings V2, 1,024 numbers, from year, genres, director, the first 5 cast members and the overview; the title is left out because Titan matches on its words), made once by the embed job (`docker compose run --rm embed`), which reads movies from catalog's API and skips movies whose text has not changed. Vectors are centered (the catalog mean subtracted). Profile = Σ (stars − 3) × vector / Σ |stars − 3|. Two methods, each with its own list and match %, chosen with `?method=`:
@@ -175,13 +175,15 @@ Catalog seed: the ~5,000 movies with the most TMDB votes that are also in MovieL
 Everything is in one CloudFormation stack, `infra/aws/moviepilot.yaml`, in `us-east-1`. The AWS account is shared with other students, so every name starts with `moviepilot`.
 ```mermaid
 flowchart TB
-  B[Browser] -- "HTTPS, our subdomain" --> CD
+  B[Browser] -- "HTTPS, our subdomain" --> CF[CloudFront + ACM certificate]
+  CF -- "UI files" --> S3w[(S3: the React build)]
+  CF -- "/api/service/*, secret header" --> S1 & S2 & S3s & S4
   GH[GitHub Actions] -- "OIDC role: push images" --> ECR[(ECR)]
   GH -- "release files" --> S3b
+  GH -- "UI build" --> S3w
   GH -- "deploy via SSM Run Command, if running" --> EC2
   subgraph AWS
     subgraph EC2[EC2 t4g.small + Elastic IP, docker compose]
-      CD[Caddy + React build]
       S1[users-ratings]
       S2[catalog]
       S3s[recommender]
@@ -200,22 +202,23 @@ flowchart TB
   EC2 --> S3b & SSM & CW
   S3s -. "embed job, Bedrock API key" .-> BR
   S4 -. "Claude, Bedrock API key" .-> BR
-  L -- "HTTPS + ENRICHER_SECRET" --> CD
+  L -- "HTTPS + ENRICHER_SECRET" --> CF
   L --> SSM
   S4 --> LF[Langfuse Cloud]
 ```
-- **Instance:** `t4g.small` (ARM, 2 GB, plus 2 GB swap), Amazon Linux 2023. A 16 GB root disk, and a separate 10 GB data volume for Postgres and Caddy's certificates, kept when the instance is deleted (to give it to a new instance through the stack, detach it first; see the README). Only ports 80 and 443 are open; shell access is through SSM Session Manager (no SSH).
-- **Domain:** a subdomain we own points (A record, on Netlify) to the Elastic IP. Caddy gets and renews the HTTPS certificate. The domain lives in SSM (`SITE_ADDRESS`), not in the repo.
+- **Instance:** `t4g.small` (ARM, 2 GB, plus 2 GB swap), Amazon Linux 2023. A 16 GB root disk, and a separate 10 GB data volume for Postgres, kept when the instance is deleted (to give it to a new instance through the stack, detach it first; see the README). The services publish ports 8001–8004, open only to CloudFront's addresses (its managed prefix list); shell access is through SSM Session Manager (no SSH).
+- **Domain:** a subdomain we own points (CNAME, on Netlify) to the CloudFront distribution. Its certificate comes from ACM, validated by a DNS record on Netlify and renewed by ACM. The domain lives in SSM (`SITE_ADDRESS`), not in the repo; the template reads it from there.
+- **Front (CloudFront):** the default path serves the React build from a private S3 bucket that only this distribution can read; a CloudFront Function sends client routes (paths without a file extension) to `index.html`. Built files are cached for a year (new names each release), `index.html` is checked on every visit. `/api/<service>/*` goes to that service's port on the instance, uncached, with every cookie, header and query string; a second function strips the `/api/<service>` prefix (uvicorn's `--root-path` puts it back) and answers 404 `problem+json` for internal and unknown paths. Both functions run in CI (Node). CloudFront adds a secret header (`ORIGIN_SECRET`, SSM), and the services refuse a request that came through CloudFront without it, so another distribution pointed at the instance gets `403 forbidden_origin`. Errors from the services pass through unchanged; when a service or the instance is down, CloudFront answers 502/504 itself (HTML; the UI reads only the status). With the instance stopped, the UI still loads and shows its "could not load" states. Until the switch is settled, Caddy still answers on ports 80/443 at the Elastic IP: pointing the DNS record back there is the rollback.
 - **Secrets:** SSM Parameter Store under `/moviepilot/` (`infra/aws/put-secrets.sh` creates them). At boot and each deploy they are written to a root-only `.env` on a RAM disk.
 - **Boot** (`moviepilot.service`, `infra/aws/ec2/boot.sh`): sync the release files from S3 → secrets from SSM → pull images from ECR (if that fails, the images on disk) → copy the v2 model file from S3 to the data volume (if that fails, the copy on disk; without one the site runs as v1; if it changed, the recommender is restarted once everything is up, because Docker may have started it before the copy) → start Postgres → if the database has no movies (a new volume), restore the newest backup from S3 → start the rest → back up. If S3 cannot be asked, the boot fails and systemd tries again (every 5 minutes, at most 10 times); it never takes "no answer" for "no backup".
 - **Backups:** `pg_dump` to S3 at boot, before each deploy, every 2 h and when the instance stops, kept 14 days. A database without movies is never backed up, so an empty one cannot replace a real backup. A restore always starts the services again; a failed one leaves the old data (one transaction). `restore.sh` restores the newest or a named one; `restore.sh --check` restores into a scratch database and compares row counts.
-- **Deploy** (on merge to `main`, `infra/aws/release.sh`): GitHub Actions signs in with an OIDC role trusted only for `main` of this repo (no AWS keys in GitHub), builds ARM images, pushes them to ECR, uploads the release files to S3 and updates the Lambda. If the instance is running, SSM Run Command copies the model file, restores the database if it is empty (like a boot), backs up and moves the services to the new images (restarting the recommender if the model file changed); if it is stopped, its next boot does. A new model file is uploaded by hand (`infra/aws/put-model.sh`) after the train job saved it. CI never starts the instance.
-- **OMDB job:** a Lambda (container image), every hour, one run at a time. It reads its secrets from SSM and calls catalog through Caddy. It stops reserving 7.5 minutes before its 15-minute limit (the slowest batch takes 400 s). While EC2 is stopped catalog is unreachable and the run ends without an error; catalog's daily count keeps every UTC day under the limit.
+- **Deploy** (on merge to `main`, `infra/aws/release.sh`): GitHub Actions signs in with an OIDC role trusted only for `main` of this repo (no AWS keys in GitHub), builds ARM images, pushes them to ECR, uploads the release files to S3 and updates the Lambda. If the instance is running, SSM Run Command copies the model file, restores the database if it is empty (like a boot), backs up and moves the services to the new images (restarting the recommender if the model file changed); if it is stopped, its next boot does. Then the UI build goes to its S3 bucket and `index.html` is refreshed at the edge (after the services, so the new UI does not call an API that is not there yet). A new model file is uploaded by hand (`infra/aws/put-model.sh`) after the train job saved it. CI never starts the instance.
+- **OMDB job:** a Lambda (container image), every hour, one run at a time. It reads its secrets from SSM and calls catalog through CloudFront. It stops reserving 7.5 minutes before its 15-minute limit (the slowest batch takes 400 s). While EC2 is stopped catalog is unreachable and the run ends without an error; catalog's daily count keeps every UTC day under the limit.
 - **Access:** EC2 uses an IAM instance role (no static keys), with a metadata hop limit of 1 so containers cannot use it. The course's `students` group may call Bedrock only for Claude and Nova, so Titan embeddings and Claude (ai) use a Bedrock API key from SSM, given only to the embed job and ai; the instance role has no Bedrock permission.
-- **Internal endpoints:** Caddy answers 404 for `/api/recommender/profiles/*` (users-ratings calls it directly), on top of its shared secret. The OMDB endpoints stay reachable for the Lambda and need `ENRICHER_SECRET`. The services trust `X-Forwarded-*` because only Caddy reaches them.
+- **Internal endpoints:** CloudFront answers 404 for `/api/recommender/profiles/*` (users-ratings calls it directly on the Docker network), on top of its shared secret. The OMDB endpoints stay reachable for the Lambda and need `ENRICHER_SECRET`. The services trust `X-Forwarded-*` because only CloudFront reaches their ports.
 - **Shared account:** every admin of the course account can read the SSM parameters and the backups (users' emails and ratings) and open sessions on the instance. A known limit of the course setup.
 - **Stopped instance:** the course account stops EC2 at 01:00, 08:00 and 16:00 (Israel time); the site is down until someone starts it, then it comes back on its own (NFR9). We do not work around the stop.
-- **Cost:** about $19 a month running all the time, about $10 with the stops (instance, disks, public IPv4; ECR, S3, Lambda and logs under $1.50).
+- **Cost:** about $19 a month running all the time, about $10 with the stops (instance, disks, public IPv4; ECR, S3, Lambda and logs under $1.50). CloudFront, its functions and the certificate fit in the free tier.
 
 ## 8. Test plan
 | Level | What | Tools |
@@ -229,7 +232,7 @@ flowchart TB
 | Model quality | v1 vs v2 on a MovieLens holdout (RMSE, precision@10); v2 saved only if it wins. CI trains on a small fixture | train job |
 | UI | Components; the main flow end to end (sign in, rate 10, For you, movie page, Why you'll like it, Ask) the same with ai down, and Rate's buttons on screen on a phone, on a test stack (`compose.e2e.yaml`: its own database and port, 60 made-up movies, fake Google sign-in, Claude and embeddings switched on by `E2E_FAKES`, which users-ratings refuses with secure cookies) | Vitest, Playwright (`scripts/e2e.sh`) |
 
-CI (GitHub Actions, every PR): ruff + tests for every service + UI lint, tests and build; the end-to-end test; shellcheck, cfn-lint and the Caddyfile. CD on merge to `main`: the same checks → ARM images → ECR → deploy to EC2 (see section 7).
+CI (GitHub Actions, every PR): ruff + tests for every service + UI lint, tests and build; the end-to-end test; shellcheck, cfn-lint, the CloudFront Functions (run in Node) and the Caddyfile. CD on merge to `main`: the same checks → ARM images → ECR → deploy to EC2 (see section 7).
 
 ## 9. Key decisions
 | Decision | Chosen | Alternatives considered |
@@ -245,5 +248,6 @@ CI (GitHub Actions, every PR): ruff + tests for every service + UI lint, tests a
 | v2 model | Own ALS in NumPy, fold-in by the same step, on catalog movies' MovieLens ratings; file on the data volume, copied from S3 | Surprise SVD (slow on 32 M ratings), `implicit` (for clicks, not stars), PyTorch (large); the file inside the image (rebuilt per model) |
 | Match % | Three methods, toggled on "For you": v2 collaborative (default while its model is loaded), predicted stars from the most similar rated movies, and the rank in the catalog | Only the rank (the best 50 were all 98–99 %); only the prediction (the user wanted to keep the raw score); scaled cosine (values bunch up around 50–70 %) |
 | Database | Postgres + pgvector container on EC2, backups in S3 | RDS (not needed); separate vector DB |
+| Front door | CloudFront with an ACM certificate; the UI in S3; the services' ports open only to CloudFront, plus a secret header | Caddy on EC2 (the first version; the course staff asked for AWS services: Caddy is still the local front); an ALB (+$25 a month, cannot strip prefixes or serve the UI); API Gateway (a second router behind CloudFront) |
 | Infrastructure | One CloudFormation stack; GitHub Actions through an OIDC role | Scripts of CLI calls; CDK/Terraform (another toolchain); AWS keys in GitHub |
 | Instance | `t4g.small` (ARM) with swap; images built on GitHub's ARM runners | `t3.small` (x86, dearer); building on the instance |
