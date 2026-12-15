@@ -19,11 +19,11 @@ function renderAt(path: string) {
   );
 }
 
-test("every page has the main navigation", () => {
+test("every page has the main navigation; a new visitor's first link is Home", () => {
   renderAt("/");
   const nav = screen.getByRole("navigation");
   const links = within(nav).getAllByRole("link");
-  expect(links.map((link) => link.textContent)).toEqual(["For you", "Browse", "Ask AI", "Rate"]);
+  expect(links.map((link) => link.textContent)).toEqual(["Home", "Browse", "Ask AI", "Rate"]);
 });
 
 test("the logo is a link home named MoviePilot", () => {

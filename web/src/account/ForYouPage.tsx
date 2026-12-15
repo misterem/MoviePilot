@@ -17,6 +17,8 @@ import {
   type Method,
   type RecommendationList,
 } from "../recommendations/types";
+import { LandingPage } from "../landing/LandingPage";
+import { useShowsLanding } from "../landing/useShowsLanding";
 import { usePageTitle } from "../usePageTitle";
 import { useAccount } from "./AccountProvider";
 import { Progress } from "./Progress";
@@ -25,8 +27,13 @@ import { RATINGS_FOR_A_LIST } from "./types";
 
 const LIST_SIZE = 50;
 
-/** Under 10 ratings, how far the user is towards a list; then the list, best match first. */
+/** The home page: the landing page for a visitor, "For you" for a signed-in user. */
 export function ForYouPage() {
+  return useShowsLanding() ? <LandingPage /> : <ForYou />;
+}
+
+/** Under 10 ratings, how far the user is towards a list; then the list, best match first. */
+function ForYou() {
   usePageTitle("For you");
   const { user, answers } = useAccount();
   return (

@@ -60,8 +60,9 @@ function setUp(google: GoogleIdentity, clientId: string, handle: (credential: st
   setUpFor = { google, clientId };
 }
 
-/** Google's own "Sign in with Google" button. Its ID token is exchanged for our session. */
-export function GoogleButton() {
+/** Google's own "Sign in with Google" button. Its ID token is exchanged for our session. `wide`
+ * makes it wider, for a page's main call to action. */
+export function GoogleButton({ wide = false }: { wide?: boolean }) {
   const { signIn } = useAccount();
   const config = useApi<{ google_client_id: string | null }>("/api/users-ratings/auth/config");
   const clientId = config.data?.google_client_id;
@@ -86,6 +87,7 @@ export function GoogleButton() {
           text: "signin_with",
           // The site is in English; otherwise Google follows the browser's language.
           locale: "en",
+          ...(wide ? { width: 280 } : {}),
         });
       },
       () => active && setProblem("Google sign-in could not be loaded."),
@@ -93,7 +95,7 @@ export function GoogleButton() {
     return () => {
       active = false;
     };
-  }, [clientId, signIn]);
+  }, [clientId, signIn, wide]);
 
   if (config.error || config.data?.google_client_id === null) {
     return <span className="quiet">Sign-in is unavailable</span>;

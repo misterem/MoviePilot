@@ -11,6 +11,8 @@ type Status = "loading" | "signed-out" | "signed-in" | "unavailable";
 
 interface Account {
   status: Status;
+  /** Whether this browser was signed in on its last visit: a guess while status is "loading". */
+  wasSignedIn: boolean;
   user?: Me;
   /** Undefined while loading, or if loading failed (then answersFailed is true). */
   answers?: Answers;
@@ -41,6 +43,26 @@ function toAnswers(result: MyMoviesResult): Answers {
   };
 }
 
+const SIGNED_IN_KEY = "moviepilot.signed-in";
+
+/** Remembered in the browser, so the home page can guess what to show before /me answers. */
+function readSignedIn(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_KEY) === "1";
+  } catch {
+    return false; // Storage can be blocked; then every visit starts as signed out.
+  }
+}
+
+function writeSignedIn(signedIn: boolean) {
+  try {
+    if (signedIn) localStorage.setItem(SIGNED_IN_KEY, "1");
+    else localStorage.removeItem(SIGNED_IN_KEY);
+  } catch {
+    // Only a guess; nothing to do.
+  }
+}
+
 /** Who is signed in, and their ratings, watchlist and "haven't seen" answers. */
 export function AccountProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>("loading");
@@ -48,6 +70,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [answers, setAnswers] = useState<Answers>();
   const [answersFailed, setAnswersFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [wasSignedIn] = useState(readSignedIn);
+
+  // "unavailable" and "loading" say nothing about the session, so the guess is kept.
+  useEffect(() => {
+    if (status === "signed-in") writeSignedIn(true);
+    if (status === "signed-out") writeSignedIn(false);
+  }, [status]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,6 +134,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Account>(
     () => ({
       status,
+      wasSignedIn,
       user,
       answers,
       answersFailed,
@@ -152,7 +182,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           (a) => ({ ...a, notSeen: a.notSeen.filter((id) => id !== tmdbId) }),
         ),
     }),
-    [status, user, answers, answersFailed, reload, change, signIn],
+    [status, wasSignedIn, user, answers, answersFailed, reload, change, signIn],
   );
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
