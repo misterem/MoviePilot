@@ -55,8 +55,9 @@ Call set_constraints once:
 - min_year, max_year: years asked for ("from the 90s": 1990 to 1999).
 - min_runtime, max_runtime: in minutes ("over 2 hours": min_runtime 120; "under 2 h":
   max_runtime 120).
-- languages: original languages asked for, as ISO 639-1 codes ("Japanese": ja, "French": fr,
-  "Korean": ko). A country means its main language ("from Japan": ja).
+- languages: main languages asked for (the language most of the film is in), as ISO 639-1 codes
+  ("Japanese": ja, "French": fr, "Korean": ko). A country means its main language ("from
+  Japan": ja).
 - mood: the tone asked for, in a few words, if any.
 - summary: what is asked for, in plain words, as "similar to Arrival, lighter in tone, shorter
   than 2 hours". Shown to the user after "Looking for:".
