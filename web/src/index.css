@@ -1223,6 +1223,8 @@ h2 {
   grid-area: ask;
   max-width: 34rem;
   margin-bottom: 1.75rem;
+  /* The bar's own width decides when a request needs two lines (see @container below). */
+  container-type: inline-size;
 }
 
 .landing-ask-label {
@@ -1516,22 +1518,9 @@ h2 {
     font-size: 1.0625rem;
   }
 
-  /* Two lines kept for the request, so the page does not jump while it is typed. */
   .landing-ask {
-    align-items: flex-start;
     padding-left: 1rem;
-    border-radius: 20px;
     font-size: 1rem;
-  }
-
-  .landing-ask-sparkle {
-    margin-top: 0.55rem;
-  }
-
-  .landing-ask-text {
-    min-height: 3em;
-    padding-top: 0.45rem;
-    white-space: normal;
   }
 
   .landing-ask-label {
@@ -1550,5 +1539,37 @@ h2 {
     grid-template-columns: repeat(8, 7rem);
     margin-right: -1.25rem;
     padding-right: 1.25rem;
+  }
+}
+
+/* A bar too narrow for the longest request on one line (a tablet, a narrow window, a phone):
+   two lines are kept for it, so nothing is cut off and the page does not jump while it is typed. */
+@container (max-width: 31rem) {
+  .landing-ask {
+    align-items: flex-start;
+    border-radius: 20px;
+  }
+
+  .landing-ask-sparkle {
+    margin-top: 0.55rem;
+  }
+
+  .landing-ask-text {
+    min-height: calc(2 * 1.35em + 0.45rem);
+    padding-top: 0.45rem;
+    line-height: 1.35;
+    white-space: normal;
+  }
+}
+
+/* Narrower still (a small phone, or the hero's text column on a tablet): the phone's text size,
+   and three lines for the longest requests. */
+@container (max-width: 20rem) {
+  .landing-ask {
+    font-size: 1rem;
+  }
+
+  .landing-ask-text {
+    min-height: calc(3 * 1.35em + 0.45rem);
   }
 }
