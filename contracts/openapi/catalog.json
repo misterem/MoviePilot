@@ -642,6 +642,14 @@
             ],
             "title": "Original Language",
             "description": "ISO 639-1, e.g. ja"
+          },
+          "spoken_languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Spoken Languages",
+            "description": "ISO 639-1, in TMDB's order, which has no main language. Empty when unknown"
           }
         },
         "type": "object",
@@ -659,7 +667,8 @@
           "overview",
           "tmdb_score",
           "metacritic",
-          "original_language"
+          "original_language",
+          "spoken_languages"
         ],
         "title": "MovieDetail"
       },

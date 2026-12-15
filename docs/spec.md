@@ -18,7 +18,7 @@ A signed-out visitor's home page is a landing page: what MoviePilot does, three 
 1. **Sign in with Google:** users-ratings verifies Google's ID token, creates the user on first login, and issues our own JWT in an HttpOnly cookie (7 days; sign-out deletes it). Every service gets the cookie on the one origin and can check the JWT with the shared `JWT_SECRET`.
 2. **Onboarding (adaptive):** start with a few well-known movies. After each answer, the next movies to rate come from the recommender, chosen using what you've answered so far (likely seen, and informative about your taste), not at random: among the 1,000 most popular movies not yet answered, each pick is well known but unlike the movies already answered or picked; once the user has a rating and the v2 model is loaded, the picks are instead the well-known movies v2 predicts they rate highest (see v2 below). Options per movie: 1–5 ★, "haven't seen", "add to watchlist". Recommendations unlock at 10 ratings. The same "rate more" feed stays available afterwards. Served by `GET /recommendations/{user}/to-rate`.
 3. **For you:** ranked list with match %, IMDb/Metacritic scores; the top pick (and every movie page) says *Why you'll like it*. A toggle picks the method behind the list and its match %: "People like you" (v2, the default while its model is loaded), predicted rating or similarity. The browser remembers it, and the movie page follows it.
-4. **Movie page:** details (with the original language) + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
+4. **Movie page:** details (with the spoken languages) + scores + match % + rate it. A new rating is saved → the profile is recomputed → the list refreshes.
 5. **Ask:** "something like Arrival but lighter, under 2h" → agent → what it understood ("Looking for: …") and 3–5 picks, each with match %, a reason and Add to watchlist. Needs sign-in and 10 ratings.
 
 ```mermaid
@@ -157,7 +157,7 @@ erDiagram
 | Entity | Key fields |
 |---|---|
 | user | id, google_sub (unique), email, name, created_at |
-| movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster_path, original_language (ISO 639-1; filled by the seed, or once by `python -m catalog.languages` for movies stored before it), search_text, tmdb_score, tmdb_votes, tmdb_fetched_at, imdb_rating, metacritic, omdb_attempted_at, omdb_fetched_at |
+| movie | tmdb_id (PK), imdb_id, title, year, runtime, genres[], director, cast[], overview, poster_path, original_language (ISO 639-1, from the production; the agent's language filter), spoken_languages[] (ISO 639-1 in TMDB's order, with no main one; shown on the movie page; null until fetched, empty when TMDB lists none). Both filled by the seed, or once by `python -m catalog.languages` for movies stored before them, search_text, tmdb_score, tmdb_votes, tmdb_fetched_at, imdb_rating, metacritic, omdb_attempted_at, omdb_fetched_at |
 | movie_vector | tmdb_id (PK), popularity_rank, text_hash, embedding vector, centered vector, embedded_at. Owned by the recommender |
 | omdb_usage | day (PK), calls |
 | rating | user_id, tmdb_id, stars (1–5), updated_at — PK (user_id, tmdb_id). Saving one clears the movie from `not_seen` and `watchlist` |

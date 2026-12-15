@@ -101,12 +101,14 @@ def test_a_movie_has_all_its_details(client, add_movie):
         949, "Heat", year=1995, runtime=170, genres=["Crime"], director="Michael Mann",
         cast=["Al Pacino"], overview="A thief.", poster_path="/heat.jpg", imdb_id="tt0113277",
         tmdb_score=7.9, imdb_rating=8.3, metacritic=76, original_language="en",
+        spoken_languages=["en", "es"],
     )  # fmt: skip
     assert client.get("/movies/949").json() == {
         "tmdb_id": 949, "title": "Heat", "year": 1995, "runtime": 170, "genres": ["Crime"],
         "director": "Michael Mann", "cast": ["Al Pacino"], "overview": "A thief.",
         "poster_path": "/heat.jpg", "imdb_id": "tt0113277", "tmdb_score": 7.9,
         "imdb_rating": 8.3, "metacritic": 76, "original_language": "en",
+        "spoken_languages": ["en", "es"],
     }  # fmt: skip
 
 
@@ -115,6 +117,7 @@ def test_an_incomplete_movie_is_still_shown(client, add_movie):
     movie = client.get("/movies/1").json()
     assert movie["title"] == "Obscure"
     assert movie["poster_path"] is movie["imdb_rating"] is movie["overview"] is None
+    assert movie["spoken_languages"] == []
 
 
 def test_an_unknown_movie_is_a_problem(client):

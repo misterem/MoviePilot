@@ -18,6 +18,8 @@ export interface MovieDetail extends MovieSummary {
   metacritic: number | null;
   /** ISO 639-1, e.g. "ja". */
   original_language: string | null;
+  /** ISO 639-1, in TMDB's order, which has no main language. Empty when unknown. */
+  spoken_languages: string[];
 }
 
 export interface MoviePageResult {
