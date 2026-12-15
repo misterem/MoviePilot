@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.orm import Session
 
-from catalog.models import OmdbUsage
+from catalog.models import Movie, OmdbUsage
 from catalog.omdb import DAILY_LIMIT, utc_now
 
 NOON = datetime(2026, 12, 2, 12, tzinfo=UTC)
@@ -98,9 +98,11 @@ def test_a_movie_that_got_no_scores_is_offered_again_later(job, add_movie, clock
 def test_stored_scores_are_shown_and_the_movie_is_not_offered_again(job, add_movie, clock):
     add_movies(add_movie, 1)
     reserve(job)
-    scores = {"imdb_rating": 7.9, "metacritic": 81}
+    scores = {"imdb_rating": 7.9, "metacritic": 81, "languages": ["Korean", "English"]}
     assert job.put("/omdb/scores/1", json=scores).status_code == 204
-    assert scores.items() <= job.get("/movies/1").json().items()
+    movie = job.get("/movies/1").json()
+    assert (movie["imdb_rating"], movie["metacritic"]) == (7.9, 81)
+    assert movie["imdb_languages"] == ["Korean", "English"]
     clock["now"] += timedelta(days=30)
     assert reserve(job)[0] == []
 
@@ -108,7 +110,7 @@ def test_stored_scores_are_shown_and_the_movie_is_not_offered_again(job, add_mov
 def test_a_movie_omdb_does_not_have_is_not_offered_again(job, add_movie, clock):
     add_movies(add_movie, 1)
     reserve(job)
-    assert job.put("/omdb/scores/1", json={}).status_code == 204
+    assert job.put("/omdb/scores/1", json={"languages": []}).status_code == 204
     clock["now"] += timedelta(days=30)
     assert reserve(job)[0] == []
 
@@ -116,3 +118,53 @@ def test_a_movie_omdb_does_not_have_is_not_offered_again(job, add_movie, clock):
 def test_scores_for_an_unknown_movie_are_a_problem(job):
     response = job.put("/omdb/scores/1", json={})
     assert response.json()["type"] == "urn:moviepilot:problem:movie_not_found"
+
+
+def stored_languages(app, tmdb_id):
+    with Session(app.state.engine) as session:
+        movie = session.get(Movie, tmdb_id)
+        return movie.imdb_languages, movie.main_language
+
+
+def test_a_movie_fetched_before_languages_were_kept_is_offered_again_once(job, add_movie, clock):
+    fetched = {"omdb_attempted_at": NOON, "omdb_fetched_at": NOON - timedelta(days=9)}
+    add_movie(1, imdb_id="tt1", tmdb_votes=300, **fetched)
+    add_movie(2, imdb_id="tt2", tmdb_votes=200, imdb_languages=[], **fetched)
+    add_movie(3, imdb_id="tt3", tmdb_votes=100)
+    add_movie(4, imdb_id="tt4", tmdb_votes=50, imdb_languages=["French"], **fetched)
+    assert reserve(job) == ([3], 979)
+    job.put("/omdb/scores/3", json={"languages": []})
+    clock["now"] += timedelta(hours=1)
+    assert reserve(job) == ([1], 978)
+    job.put("/omdb/scores/1", json={"imdb_rating": 8.0, "languages": ["English"]})
+    clock["now"] += timedelta(days=1)
+    assert reserve(job)[0] == []
+
+
+@pytest.mark.parametrize(
+    ("names", "main"),
+    [
+        (["Korean", "English"], "ko"),
+        (["Mandarin", "English"], "zh"),
+        (["Klingon", "English"], None),
+        ([], None),
+    ],
+)
+def test_the_main_language_is_the_first_imdb_language(job, app, add_movie, names, main):
+    add_movies(add_movie, 1)
+    job.put("/omdb/scores/1", json={"languages": names})
+    assert stored_languages(app, 1) == (names, main)
+
+
+def test_an_old_job_that_sends_no_languages_leaves_them_alone(job, app, add_movie):
+    add_movie(1, imdb_id="tt1", imdb_languages=["French"], main_language="fr")
+    assert job.put("/omdb/scores/1", json={"imdb_rating": 7.0}).status_code == 204
+    assert stored_languages(app, 1) == (["French"], "fr")
+
+
+@pytest.mark.parametrize(
+    "languages", [[f"Language {n}" for n in range(21)], ["x" * 41], [""], "English"]
+)
+def test_languages_catalog_cannot_hold_are_rejected(job, add_movie, languages):
+    add_movies(add_movie, 1)
+    assert job.put("/omdb/scores/1", json={"languages": languages}).status_code == 422

@@ -29,6 +29,11 @@ class Movie(Base):
     # ISO 639-1 codes in TMDB's order, which has no main language. None until the movie is
     # fetched again after it was added; [] when TMDB lists none.
     spoken_languages: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    # OMDB's language names in IMDb's order, the main one first. None until the OMDB job has
+    # fetched the movie since this was added; [] when OMDB has none.
+    imdb_languages: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    # ISO 639-1 code of the first IMDb language; None when unknown. The agent's language filter.
+    main_language: Mapped[str | None] = mapped_column(Text)
     tmdb_score: Mapped[float | None]
     tmdb_votes: Mapped[int]
     tmdb_fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
