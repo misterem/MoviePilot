@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Select, false, func, select
 from sqlalchemy.orm import Session
 
@@ -43,6 +43,14 @@ class MovieDetail(MovieSummary):
     tmdb_score: float | None
     metacritic: int | None
     original_language: str | None = Field(description="ISO 639-1, e.g. ja")
+    spoken_languages: list[str] = Field(
+        description="ISO 639-1, in TMDB's order, which has no main language. Empty when unknown"
+    )
+
+    @field_validator("spoken_languages", mode="before")
+    @classmethod
+    def _unknown_is_empty(cls, value: list[str] | None) -> list[str]:
+        return value or []
 
 
 class MovieIds(BaseModel):

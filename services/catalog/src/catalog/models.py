@@ -26,6 +26,9 @@ class Movie(Base):
     poster_path: Mapped[str | None] = mapped_column(Text)
     # ISO 639-1, e.g. "ja". None until the movie is fetched again after it was added.
     original_language: Mapped[str | None] = mapped_column(Text)
+    # ISO 639-1 codes in TMDB's order, which has no main language. None until the movie is
+    # fetched again after it was added; [] when TMDB lists none.
+    spoken_languages: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     tmdb_score: Mapped[float | None]
     tmdb_votes: Mapped[int]
     tmdb_fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

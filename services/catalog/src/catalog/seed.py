@@ -8,6 +8,7 @@ import argparse
 import csv
 import io
 import os
+import re
 import sys
 import zipfile
 from collections.abc import Iterable, Iterator
@@ -17,7 +18,7 @@ from itertools import batched
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, Select, case, select
+from sqlalchemy import Engine, Select, case, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,9 @@ REFRESH_AFTER = timedelta(days=30)
 BATCH = 50
 WORKERS = 8
 CAST_SIZE = 10
+# TMDB writes "xx" for "No Language".
+LANGUAGE_CODE = re.compile(r"[a-z]{2}")
+NO_LANGUAGE = "xx"
 OMDB_COLUMNS = [
     Movie.imdb_rating,
     Movie.metacritic,
@@ -66,6 +70,18 @@ def names(items: list[dict[str, Any]] | None) -> list[str]:
     return [item["name"] for item in items or [] if item.get("name")]
 
 
+def language_codes(languages: Any) -> list[str]:
+    if not isinstance(languages, list):
+        return []
+    codes = [item.get("iso_639_1") for item in languages if isinstance(item, dict)]
+    usable = [
+        code
+        for code in codes
+        if isinstance(code, str) and LANGUAGE_CODE.fullmatch(code) and code != NO_LANGUAGE
+    ]
+    return list(dict.fromkeys(usable))
+
+
 def to_row(movie: dict[str, Any], now: datetime) -> dict[str, Any] | None:
     """TMDB leaves fields out or empty. Only the id and the title are required."""
     title = movie.get("title")
@@ -88,6 +104,7 @@ def to_row(movie: dict[str, Any], now: datetime) -> dict[str, Any] | None:
         "overview": movie.get("overview") or None,
         "poster_path": movie.get("poster_path") or None,
         "original_language": movie.get("original_language") or None,
+        "spoken_languages": language_codes(movie.get("spoken_languages")),
         "tmdb_score": movie.get("vote_average") if votes else None,
         "tmdb_votes": votes,
         "tmdb_fetched_at": now,
@@ -123,7 +140,7 @@ def seed(engine: Engine, client: TmdbClient, movielens: set[int], size: int, now
     ids = choose_ids(client.most_voted_ids(), movielens, size)
     with Session(engine) as session, ThreadPoolExecutor(WORKERS) as pool:
         fetched = dict(session.execute(select(Movie.tmdb_id, Movie.tmdb_fetched_at)).all())
-        # Stored before the language was kept: fetched again, however recently.
+        # Stored before the languages were kept: fetched again, however recently.
         no_language = set(session.scalars(no_language_ids()))
         # Stored movies that are no longer among the most popular stay, so they are refreshed too.
         waiting = [
@@ -138,16 +155,17 @@ def seed(engine: Engine, client: TmdbClient, movielens: set[int], size: int, now
 
 
 def fill_languages(engine: Engine, client: TmdbClient, now: datetime) -> None:
-    """Fetches again only the stored movies with no language: what production needs once,
-    without the MovieLens file. Safe to run again."""
+    """Fetches again only the stored movies with no original or no spoken languages: what
+    production needs once after each was added, without the MovieLens file. Safe to run again."""
     with Session(engine) as session, ThreadPoolExecutor(WORKERS) as pool:
         waiting = list(session.scalars(no_language_ids()))
-        print(f"{len(waiting)} movies without a language to fetch")
+        print(f"{len(waiting)} movies without languages to fetch")
         fetch_and_save(session, client, waiting, pool, now)
 
 
 def no_language_ids() -> Select[tuple[int]]:
-    return select(Movie.tmdb_id).where(Movie.original_language.is_(None)).order_by(Movie.tmdb_id)
+    missing = or_(Movie.original_language.is_(None), Movie.spoken_languages.is_(None))
+    return select(Movie.tmdb_id).where(missing).order_by(Movie.tmdb_id)
 
 
 def fetch_and_save(

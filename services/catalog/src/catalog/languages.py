@@ -1,6 +1,6 @@
-"""Fills in the original language of stored movies that have none, from TMDB.
+"""Fills in the original and spoken languages of stored movies that miss either, from TMDB.
 
-Production needs it once, after the column was added; it needs no MovieLens file, unlike the
+Production needs it once after each column was added; it needs no MovieLens file, unlike the
 seed. Safe to run again. Run it with: python -m catalog.languages
 """
 
