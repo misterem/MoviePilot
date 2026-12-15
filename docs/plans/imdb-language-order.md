@@ -77,3 +77,13 @@ batch (20 calls), not the whole catalog.
 `release.sh` updates the Lambda before the services. For a few minutes the new job may send
 `languages` to the old catalog, which ignores it; those movies stay `NULL` and are fetched again
 later. A handful of calls at most.
+
+## Checked locally
+
+On a copy of the 5,000 movies, with the day's OMDB count set so the real job could make only
+20 calls, on 20 chosen movies:
+- Léon: main language `en` (original `fr`); every other one matched its original language.
+  Parasite "Korean, English", Léon "English, Italian, French" on the page; a movie with no IMDb
+  list falls back to the TMDB one.
+- `GET /movies/ids?languages=fr` returns Amélie and not Léon; `en` returns Léon.
+- The job stopped at the daily limit (980) after its 20 calls.
