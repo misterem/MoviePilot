@@ -4,6 +4,10 @@ import httpx2
 
 BASE_URL = "https://www.omdbapi.com"
 NOT_FOUND = {"Movie not found!", "Incorrect IMDb ID."}
+# What catalog accepts: IMDb's language names, main one first.
+MAX_LANGUAGES = 20
+MAX_LANGUAGE_LENGTH = 40
+NO_LANGUAGE = {"N/A", "None"}
 
 
 class OmdbError(Exception):
@@ -25,7 +29,7 @@ class OmdbClient:
             base_url=BASE_URL, params={"apikey": api_key}, timeout=10, transport=transport
         )
 
-    def scores(self, imdb_id: str) -> dict[str, float | int | None]:
+    def scores(self, imdb_id: str) -> dict[str, Any]:
         """All None if OMDB does not have the movie."""
         try:
             response = self._client.get("/", params={"i": imdb_id})
@@ -47,12 +51,26 @@ class OmdbClient:
         return parse_scores(body)
 
 
-def parse_scores(body: dict[str, Any]) -> dict[str, float | int | None]:
-    """OMDB writes "N/A" or leaves a score out when it does not have it."""
+def parse_scores(body: dict[str, Any]) -> dict[str, Any]:
+    """OMDB writes "N/A" or leaves a value out when it does not have it."""
     return {
         "imdb_rating": _number(body.get("imdbRating"), float, 10),
         "metacritic": _number(body.get("Metascore"), int, 100),
+        "languages": _languages(body.get("Language")),
     }
+
+
+def _languages(value: Any) -> list[str]:
+    """IMDb's order, the main language first: "Korean, English"."""
+    if not isinstance(value, str):
+        return []
+    names = [name.strip() for name in value.split(",")]
+    usable = [
+        name
+        for name in names
+        if name and name not in NO_LANGUAGE and len(name) <= MAX_LANGUAGE_LENGTH
+    ]
+    return list(dict.fromkeys(usable))[:MAX_LANGUAGES]
 
 
 def _number(value: Any, kind: type[float] | type[int], highest: int) -> float | int | None:
