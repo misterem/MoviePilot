@@ -27,6 +27,7 @@ function movie(tmdb_id: number, title: string): MovieDetail {
     metacritic: null,
     original_language: null,
     spoken_languages: [],
+    imdb_languages: [],
   };
 }
 
