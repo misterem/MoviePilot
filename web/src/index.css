@@ -1188,3 +1188,388 @@ h2 {
     animation: none;
   }
 }
+
+/* Landing page: what a signed-out visitor sees on the home page. On a wide screen the text is on
+   the left and the poster fan on the right; on a phone, in source order: title, fan, text, Ask,
+   sign-in. */
+.landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "title fan"
+    "lede fan"
+    "ask fan"
+    "sign-in fan";
+  grid-template-rows: auto auto auto 1fr;
+  column-gap: 3rem;
+  padding: 0.5rem 0 3.5rem;
+}
+
+.landing-title {
+  grid-area: title;
+  margin: 0 0 1.25rem;
+  font-size: clamp(3.25rem, 6vw, 5.4rem);
+  line-height: 0.88;
+}
+
+.landing-lede {
+  grid-area: lede;
+  max-width: 32rem;
+  margin: 0 0 1.5rem;
+  font-size: 1.1875rem;
+}
+
+.landing-ask-wrap {
+  grid-area: ask;
+  max-width: 34rem;
+  margin-bottom: 1.75rem;
+  /* The bar's own width decides when a request needs two lines (see @container below). */
+  container-type: inline-size;
+}
+
+.landing-ask-label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0 0.5rem 1.25rem;
+  color: var(--ai);
+  font-size: 0.875rem;
+}
+
+.landing-ask-label-sparkle,
+.landing-ask-sparkle {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: var(--ai);
+}
+
+/* The Ask bar: a link that looks like a box being typed in. */
+.landing-ask {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem 0.45rem 0.45rem 1.25rem;
+  border: 2px solid var(--ai);
+  border-radius: 999px;
+  background: #2c1836;
+  box-shadow: 0 0 0 6px #c9b3ff14;
+  font-size: 1.125rem;
+  text-decoration: none;
+}
+
+.landing-ask:hover {
+  color: var(--text);
+  box-shadow: 0 0 0 6px #c9b3ff2e;
+}
+
+.landing-ask-text {
+  flex: 1;
+  min-height: 1.5em;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.landing-ask-text::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  margin-left: 1px;
+  background: var(--ai);
+  vertical-align: -0.2em;
+  animation: landing-blink 1s steps(1) infinite;
+}
+
+/* The cursor blinks only while the text is still. */
+.landing-ask-moving .landing-ask-text::after {
+  animation: none;
+}
+
+@keyframes landing-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.landing-ask-button {
+  flex: none;
+  padding: 0.7rem 1.3rem;
+  border-radius: 999px;
+  background: var(--ai);
+  color: var(--house);
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.landing-sign-in {
+  grid-area: sign-in;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 0.75rem 1rem;
+}
+
+/* Google's button keeps its height while its script loads, so nothing below jumps. */
+.landing-google {
+  min-height: 44px;
+}
+
+/* The fan: Arrival in front, larger; the other two tilted behind it. */
+.landing-fan {
+  grid-area: fan;
+  position: relative;
+  align-self: center;
+  height: 30rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-fan li {
+  position: absolute;
+  width: 13.5rem;
+}
+
+.landing-fan li:nth-child(1) {
+  top: 3.5rem;
+  left: 0;
+  transform: rotate(-7deg);
+}
+
+.landing-fan li:nth-child(2) {
+  top: 0;
+  left: 30%;
+  z-index: 1;
+  width: 15rem;
+}
+
+.landing-fan li:nth-child(3) {
+  top: 4rem;
+  right: 0;
+  transform: rotate(6deg);
+}
+
+.landing-fan-card {
+  position: relative;
+  display: block;
+}
+
+.landing-fan .poster {
+  box-shadow: 0 1.5rem 3rem #0008;
+}
+
+.landing-fan .match {
+  position: absolute;
+  bottom: -30px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.landing-fan li:not(:nth-child(2)) .match {
+  --notch: 6px;
+  bottom: -18px;
+  width: 76px;
+  height: 36px;
+  font-size: 1.5rem;
+}
+
+/* How it works: a real sequence, so numbered. */
+.landing-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 4rem;
+  padding: 0;
+  border-top: 2px dashed var(--line);
+  list-style: none;
+  counter-reset: step;
+}
+
+.landing-steps li {
+  padding: 1.5rem 1.5rem 0 0;
+  counter-increment: step;
+}
+
+.landing-steps li::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--bulb);
+  font: 800 3rem/1 var(--title-font);
+}
+
+.landing-steps .landing-step-ai::before {
+  color: var(--ai);
+}
+
+.landing-step-title {
+  margin: 0 0 0.35rem;
+  font: 800 1.6rem/1.05 var(--title-font);
+}
+
+.landing-steps p {
+  max-width: 17rem;
+  margin: 0;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
+
+.landing-popular-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.landing-popular-title {
+  font: 800 2.25rem/1 var(--title-font);
+}
+
+.landing-rail {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-rail-card {
+  display: block;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.landing-rail-card span {
+  display: block;
+  margin-top: 0.4rem;
+}
+
+.landing-rail-card .poster-missing {
+  font-size: 1.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-ask-text::after {
+    animation: none;
+  }
+}
+
+/* A tablet: the fan gets narrower. */
+@media (max-width: 62rem) {
+  .landing-fan li {
+    width: 10.5rem;
+  }
+
+  .landing-fan li:nth-child(2) {
+    left: 25%;
+    width: 12rem;
+  }
+
+  .landing-fan {
+    height: 24rem;
+  }
+
+  .landing-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 1rem;
+  }
+
+  .landing-rail {
+    grid-template-columns: repeat(8, 8rem);
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 40rem) {
+  .landing-hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "title" "fan" "lede" "ask" "sign-in";
+    grid-template-rows: none;
+    padding: 1.5rem 0 3rem;
+  }
+
+  .landing-fan {
+    height: 19rem;
+    margin: 0.5rem 0 2.75rem;
+  }
+
+  .landing-fan li {
+    width: 8.5rem;
+  }
+
+  .landing-fan li:nth-child(2) {
+    left: 26%;
+    width: 10rem;
+  }
+
+  .landing-fan li:nth-child(2) .match {
+    --notch: 7px;
+    bottom: -22px;
+    width: 96px;
+    height: 46px;
+    font-size: 1.9rem;
+  }
+
+  .landing-lede {
+    font-size: 1.0625rem;
+  }
+
+  .landing-ask {
+    padding-left: 1rem;
+    font-size: 1rem;
+  }
+
+  .landing-ask-label {
+    margin-left: 1rem;
+  }
+
+  .landing-steps {
+    column-gap: 1rem;
+  }
+
+  .landing-steps li {
+    padding-right: 0;
+  }
+
+  .landing-rail {
+    grid-template-columns: repeat(8, 7rem);
+    margin-right: -1.25rem;
+    padding-right: 1.25rem;
+  }
+}
+
+/* A bar too narrow for the longest request on one line (a tablet, a narrow window, a phone):
+   two lines are kept for it, so nothing is cut off and the page does not jump while it is typed. */
+@container (max-width: 31rem) {
+  .landing-ask {
+    align-items: flex-start;
+    border-radius: 20px;
+  }
+
+  .landing-ask-sparkle {
+    margin-top: 0.55rem;
+  }
+
+  .landing-ask-text {
+    min-height: calc(2 * 1.35em + 0.45rem);
+    padding-top: 0.45rem;
+    line-height: 1.35;
+    white-space: normal;
+  }
+}
+
+/* Narrower still (a small phone, or the hero's text column on a tablet): the phone's text size,
+   and three lines for the longest requests. */
+@container (max-width: 20rem) {
+  .landing-ask {
+    font-size: 1rem;
+  }
+
+  .landing-ask-text {
+    min-height: calc(3 * 1.35em + 0.45rem);
+  }
+}

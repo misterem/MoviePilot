@@ -209,10 +209,10 @@ test("for you shows progress towards a list", async () => {
   expect(screen.getByRole("img", { name: "3 of 10 tickets filled" })).toBeTruthy();
 });
 
-test("when users-ratings is down, for you offers to try again", async () => {
+test("when users-ratings is down, home offers to try signing in again", async () => {
   answers[`GET ${UR}/me`] = 503;
   renderAt("/");
-  expect(await screen.findByText("Your account could not be loaded.")).toBeTruthy();
+  expect(await screen.findByText("Sign-in is unavailable right now.")).toBeTruthy();
   answers[`GET ${UR}/me`] = () => DANA;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("0 of 10 rated")).toBeTruthy();
