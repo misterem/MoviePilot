@@ -154,7 +154,7 @@ test("the movie page shows details and scores", async () => {
     expect(screen.getByText(text)).toBeTruthy();
   }
   expect(screen.getByText("Denis Villeneuve")).toBeTruthy();
-  expect(screen.getByText("Language").nextElementSibling?.textContent).toBe("English");
+  expect(screen.getByText("Original language").nextElementSibling?.textContent).toBe("English");
   await vi.waitFor(() => expect(document.title).toBe("Arrival | MoviePilot"));
 });
 
@@ -164,7 +164,7 @@ test("the movie page works with everything missing", async () => {
   expect(screen.getAllByText("—")).toHaveLength(3);
   expect(screen.getByText("No description yet.")).toBeTruthy();
   expect(screen.queryByText("Director")).toBeNull();
-  expect(screen.queryByText("Language")).toBeNull();
+  expect(screen.queryByText("Original language")).toBeNull();
 });
 
 test("the IMDb score links to the movie on IMDb, in a new tab", async () => {

@@ -95,7 +95,7 @@ function Movie({ id }: { id: string }) {
           )}
           {movie.original_language && (
             <>
-              <dt>Language</dt>
+              <dt>Original language</dt>
               <dd>{languageName(movie.original_language)}</dd>
             </>
           )}
