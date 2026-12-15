@@ -31,7 +31,7 @@ uses it.
 - **Main language:** a nullable `main_language` (ISO 639-1), the code of the first IMDb
   language, set when the names are stored. The names become codes through a fixed table in
   `catalog/language_codes.py`, made once from TMDB's language list (the codes `original_language`
-  uses), plus the few names IMDb writes differently ("Mandarin": `zh`, "Filipino": `tl`). An
+  uses), plus the names IMDb writes differently ("Mandarin": `zh`, "Dutch": `nl`, "Catalan": `ca`). An
   unknown name gives `NULL`.
 - **OMDB job** (`jobs/omdb-enricher`): `parse_scores` also reads `Language`: split on commas,
   trimmed, "N/A", "None" and empty parts left out. It is sent with the scores.
@@ -77,6 +77,17 @@ batch (20 calls), not the whole catalog.
 `release.sh` updates the Lambda before the services. For a few minutes the new job may send
 `languages` to the old catalog, which ignores it; those movies stay `NULL` and are fetched again
 later. A handful of calls at most.
+
+Never run an older job against this catalog for long (for example by rolling back only the
+Lambda): it sends no `languages`, so the movies it stores stay `NULL` and are handed out again
+every hour, using up the day's OMDB calls. Roll back the Lambda and the services together.
+
+## After review
+
+- The seed clears `imdb_languages` and `main_language` with the scores when TMDB corrects a
+  movie's IMDb id: they belonged to the old id.
+- More IMDb names in the table: Dutch, Catalan, Khmer, Scottish and Irish Gaelic, Haitian
+  Creole, Greenlandic, Kirghiz.
 
 ## Checked locally
 
