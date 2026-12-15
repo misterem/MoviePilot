@@ -93,10 +93,10 @@ function Movie({ id }: { id: string }) {
               <dd>{movie.cast.join(", ")}</dd>
             </>
           )}
-          {movie.original_language && (
+          {movie.spoken_languages.length > 0 && (
             <>
-              <dt>Language</dt>
-              <dd>{languageName(movie.original_language)}</dd>
+              <dt>{movie.spoken_languages.length > 1 ? "Languages" : "Language"}</dt>
+              <dd>{movie.spoken_languages.map(languageName).join(", ")}</dd>
             </>
           )}
         </dl>

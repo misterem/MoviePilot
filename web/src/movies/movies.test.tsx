@@ -19,6 +19,7 @@ const ARRIVAL: MovieDetail = {
   tmdb_score: 7.6,
   metacritic: 81,
   original_language: "en",
+  spoken_languages: ["en"],
 };
 const BARE: MovieDetail = {
   ...ARRIVAL,
@@ -35,6 +36,7 @@ const BARE: MovieDetail = {
   tmdb_score: null,
   metacritic: null,
   original_language: null,
+  spoken_languages: [],
 };
 
 let requests: URL[];
@@ -47,6 +49,13 @@ beforeEach(() => {
     "/api/catalog/movies": () => ({ items: [ARRIVAL, BARE], total: 2 }),
     "/api/catalog/movies/329865": () => ARRIVAL,
     "/api/catalog/movies/2": () => BARE,
+    "/api/catalog/movies/101": () => ({
+      ...ARRIVAL,
+      tmdb_id: 101,
+      title: "Léon: The Professional",
+      original_language: "fr",
+      spoken_languages: ["en", "fr", "it"],
+    }),
   };
   vi.stubGlobal("scrollTo", () => {});
   // An answer that is a number is an error status; a missing one is a 404.
@@ -164,6 +173,15 @@ test("the movie page works with everything missing", async () => {
   expect(screen.getAllByText("—")).toHaveLength(3);
   expect(screen.getByText("No description yet.")).toBeTruthy();
   expect(screen.queryByText("Director")).toBeNull();
+  expect(screen.queryByText(/^Language/)).toBeNull();
+});
+
+test("the movie page lists every spoken language, not the original one", async () => {
+  renderAt("/movies/101");
+  expect(await screen.findByRole("heading", { name: "Léon: The Professional" })).toBeTruthy();
+  expect(screen.getByText("Languages").nextElementSibling?.textContent).toBe(
+    "English, French, Italian",
+  );
   expect(screen.queryByText("Language")).toBeNull();
 });
 
