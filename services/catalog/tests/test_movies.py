@@ -101,14 +101,14 @@ def test_a_movie_has_all_its_details(client, add_movie):
         949, "Heat", year=1995, runtime=170, genres=["Crime"], director="Michael Mann",
         cast=["Al Pacino"], overview="A thief.", poster_path="/heat.jpg", imdb_id="tt0113277",
         tmdb_score=7.9, imdb_rating=8.3, metacritic=76, original_language="en",
-        spoken_languages=["en", "es"],
+        spoken_languages=["en", "es"], imdb_languages=["English", "Spanish"],
     )  # fmt: skip
     assert client.get("/movies/949").json() == {
         "tmdb_id": 949, "title": "Heat", "year": 1995, "runtime": 170, "genres": ["Crime"],
         "director": "Michael Mann", "cast": ["Al Pacino"], "overview": "A thief.",
         "poster_path": "/heat.jpg", "imdb_id": "tt0113277", "tmdb_score": 7.9,
         "imdb_rating": 8.3, "metacritic": 76, "original_language": "en",
-        "spoken_languages": ["en", "es"],
+        "spoken_languages": ["en", "es"], "imdb_languages": ["English", "Spanish"],
     }  # fmt: skip
 
 
@@ -117,7 +117,7 @@ def test_an_incomplete_movie_is_still_shown(client, add_movie):
     movie = client.get("/movies/1").json()
     assert movie["title"] == "Obscure"
     assert movie["poster_path"] is movie["imdb_rating"] is movie["overview"] is None
-    assert movie["spoken_languages"] == []
+    assert movie["spoken_languages"] == movie["imdb_languages"] == []
 
 
 def test_an_unknown_movie_is_a_problem(client):
@@ -163,6 +163,14 @@ def test_ids_can_be_filtered_by_any_of_some_languages(client, add_movie):
     add_movie(4, "Unknown language")
     assert ids(client, languages=["ja"]) == [1]
     assert sorted(ids(client, languages=["ja", "fr"])) == [1, 2]
+
+
+def test_the_language_filter_uses_the_main_language_when_it_is_known(client, add_movie):
+    add_movie(1, "Léon", original_language="fr", main_language="en")
+    add_movie(2, "Amélie", original_language="fr", main_language="fr")
+    add_movie(3, "Not fetched from OMDB yet", original_language="fr")
+    assert sorted(ids(client, languages=["fr"])) == [2, 3]
+    assert ids(client, languages=["en"]) == [1]
 
 
 def test_ids_can_be_filtered_by_any_of_some_genres_and_none_of_others(client, add_movie):

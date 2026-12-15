@@ -20,6 +20,8 @@ export interface MovieDetail extends MovieSummary {
   original_language: string | null;
   /** ISO 639-1, in TMDB's order, which has no main language. Empty when unknown. */
   spoken_languages: string[];
+  /** IMDb's language names, the main one first, e.g. "Korean". Empty when unknown. */
+  imdb_languages: string[];
 }
 
 export interface MoviePageResult {

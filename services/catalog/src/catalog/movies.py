@@ -47,7 +47,11 @@ class MovieDetail(MovieSummary):
         description="ISO 639-1, in TMDB's order, which has no main language. Empty when unknown"
     )
 
-    @field_validator("spoken_languages", mode="before")
+    imdb_languages: list[str] = Field(
+        description="IMDb's language names, the main one first, e.g. Korean. Empty when unknown"
+    )
+
+    @field_validator("spoken_languages", "imdb_languages", mode="before")
     @classmethod
     def _unknown_is_empty(cls, value: list[str] | None) -> list[str]:
         return value or []
@@ -145,7 +149,11 @@ def movie_ids(
     min_runtime: Annotated[int | None, Query(ge=1, le=1000, description="Minutes")] = None,
     max_runtime: Annotated[int | None, Query(ge=1, le=1000, description="Minutes")] = None,
     languages: Annotated[
-        LanguageList, Query(description="Any of these original languages, ISO 639-1")
+        LanguageList,
+        Query(
+            description="Any of these main languages, ISO 639-1: IMDb's first language, or "
+            "TMDB's original language when that is unknown"
+        ),
     ] = [],  # noqa: B006
 ) -> MovieIds:
     """Every movie that passes the filters: the agent's candidates, ranked by the recommender.
@@ -164,7 +172,8 @@ def movie_ids(
     if max_runtime is not None:
         matches = matches.where(Movie.runtime <= max_runtime)
     if languages:
-        matches = matches.where(Movie.original_language.in_(languages))
+        main = func.coalesce(Movie.main_language, Movie.original_language)
+        matches = matches.where(main.in_(languages))
     return MovieIds(
         ids=list(session.scalars(matches.order_by(Movie.tmdb_votes.desc(), Movie.tmdb_id)))
     )

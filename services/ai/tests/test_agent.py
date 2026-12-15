@@ -409,6 +409,12 @@ def test_the_parse_prompt_counts_countries_languages_and_best_of_as_about_movies
     assert '"French": fr' in prompt
 
 
+def test_the_language_filter_is_about_the_language_spoken_not_the_production():
+    # "French movies" should not bring an English film made by a French company.
+    assert "main languages" in agent_graph.PARSE_SYSTEM
+    assert "original language" not in agent_graph.PARSE_SYSTEM
+
+
 def test_languages_claude_gets_wrong_are_left_out(as_user, chat):
     chat.script = [
         [tool_use("set_constraints", summary="French", languages=["fr", "French", "JA"])],

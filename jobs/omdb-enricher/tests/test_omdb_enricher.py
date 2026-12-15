@@ -10,8 +10,9 @@ ARRIVAL = {
     "Response": "True",
     "imdbRating": "7.9",
     "Metascore": "81",
+    "Language": "English, Mandarin, Russian",
 }
-NOTHING = {"imdb_rating": None, "metacritic": None}
+NOTHING = {"imdb_rating": None, "metacritic": None, "languages": []}
 
 
 class FakeCatalog:
@@ -61,7 +62,11 @@ def test_scores_are_stored_until_catalog_hands_out_no_more():
     catalog = FakeCatalog(45)
     assert start(catalog, FakeOmdb()) is True
     assert len(catalog.stored) == 45
-    assert catalog.stored[1] == {"imdb_rating": 7.9, "metacritic": 81}
+    assert catalog.stored[1] == {
+        "imdb_rating": 7.9,
+        "metacritic": 81,
+        "languages": ["English", "Mandarin", "Russian"],
+    }
 
 
 @pytest.mark.parametrize("error", ["Movie not found!", "Incorrect IMDb ID."])
@@ -147,3 +152,26 @@ def test_the_job_stops_before_calling_omdb_when_catalog_fails(answer):
 )
 def test_missing_scores_are_empty(body):
     assert parse_scores(body) == NOTHING
+
+
+@pytest.mark.parametrize(
+    ("language", "names"),
+    [
+        ("Korean, English", ["Korean", "English"]),
+        ("  French ,Russian,, English ", ["French", "Russian", "English"]),
+        ("English, English", ["English"]),
+        ("N/A", []),
+        ("None", []),
+        ("", []),
+        (None, []),
+        (["English"], []),
+        ("English, " + "x" * 41, ["English"]),
+    ],
+)
+def test_languages_keep_imdb_order_and_leave_out_what_is_not_a_language(language, names):
+    assert parse_scores({"Language": language})["languages"] == names
+
+
+def test_at_most_twenty_languages_are_kept():
+    many = ", ".join(f"Language {n}" for n in range(30))
+    assert len(parse_scores({"Language": many})["languages"]) == 20

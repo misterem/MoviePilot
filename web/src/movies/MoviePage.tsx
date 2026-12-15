@@ -57,6 +57,11 @@ function Movie({ id }: { id: string }) {
   }
 
   const facts = [movie.year, movie.runtime && runtime(movie.runtime), ...movie.genres];
+  // IMDb's list has the main language first; TMDB's order means nothing, so it is the fallback.
+  const languages =
+    movie.imdb_languages.length > 0
+      ? movie.imdb_languages
+      : movie.spoken_languages.map((code) => languageName(code));
   return (
     <article className="movie">
       <Poster title={movie.title} path={movie.poster_path} size="w500" />
@@ -93,10 +98,10 @@ function Movie({ id }: { id: string }) {
               <dd>{movie.cast.join(", ")}</dd>
             </>
           )}
-          {movie.spoken_languages.length > 0 && (
+          {languages.length > 0 && (
             <>
-              <dt>{movie.spoken_languages.length > 1 ? "Languages" : "Language"}</dt>
-              <dd>{movie.spoken_languages.map(languageName).join(", ")}</dd>
+              <dt>{languages.length > 1 ? "Languages" : "Language"}</dt>
+              <dd>{languages.join(", ")}</dd>
             </>
           )}
         </dl>

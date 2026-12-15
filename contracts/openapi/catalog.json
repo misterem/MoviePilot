@@ -282,11 +282,11 @@
                 "pattern": "^[a-z]{2}$"
               },
               "maxItems": 30,
-              "description": "Any of these original languages, ISO 639-1",
+              "description": "Any of these main languages, ISO 639-1: IMDb's first language, or TMDB's original language when that is unknown",
               "default": [],
               "title": "Languages"
             },
-            "description": "Any of these original languages, ISO 639-1"
+            "description": "Any of these main languages, ISO 639-1: IMDb's first language, or TMDB's original language when that is unknown"
           }
         ],
         "responses": {
@@ -650,6 +650,14 @@
             "type": "array",
             "title": "Spoken Languages",
             "description": "ISO 639-1, in TMDB's order, which has no main language. Empty when unknown"
+          },
+          "imdb_languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Imdb Languages",
+            "description": "IMDb's language names, the main one first, e.g. Korean. Empty when unknown"
           }
         },
         "type": "object",
@@ -668,7 +676,8 @@
           "tmdb_score",
           "metacritic",
           "original_language",
-          "spoken_languages"
+          "spoken_languages",
+          "imdb_languages"
         ],
         "title": "MovieDetail"
       },
@@ -855,6 +864,24 @@
               }
             ],
             "title": "Metacritic"
+          },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages",
+            "description": "IMDb's language names, the main one first. Left out: kept as they are"
           }
         },
         "type": "object",

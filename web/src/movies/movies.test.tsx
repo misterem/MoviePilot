@@ -20,6 +20,7 @@ const ARRIVAL: MovieDetail = {
   metacritic: 81,
   original_language: "en",
   spoken_languages: ["en"],
+  imdb_languages: [],
 };
 const BARE: MovieDetail = {
   ...ARRIVAL,
@@ -37,6 +38,7 @@ const BARE: MovieDetail = {
   metacritic: null,
   original_language: null,
   spoken_languages: [],
+  imdb_languages: [],
 };
 
 let requests: URL[];
@@ -55,6 +57,14 @@ beforeEach(() => {
       title: "Léon: The Professional",
       original_language: "fr",
       spoken_languages: ["en", "fr", "it"],
+    }),
+    "/api/catalog/movies/496243": () => ({
+      ...ARRIVAL,
+      tmdb_id: 496243,
+      title: "Parasite",
+      original_language: "ko",
+      spoken_languages: ["en", "de", "ko"],
+      imdb_languages: ["Korean", "English"],
     }),
   };
   vi.stubGlobal("scrollTo", () => {});
@@ -174,6 +184,12 @@ test("the movie page works with everything missing", async () => {
   expect(screen.getByText("No description yet.")).toBeTruthy();
   expect(screen.queryByText("Director")).toBeNull();
   expect(screen.queryByText(/^Language/)).toBeNull();
+});
+
+test("the movie page lists IMDb's languages, main one first, when it has them", async () => {
+  renderAt("/movies/496243");
+  expect(await screen.findByRole("heading", { name: "Parasite" })).toBeTruthy();
+  expect(screen.getByText("Languages").nextElementSibling?.textContent).toBe("Korean, English");
 });
 
 test("the movie page lists every spoken language, not the original one", async () => {

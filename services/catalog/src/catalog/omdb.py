@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from moviepilot_common import ProblemError
 
+from .language_codes import code_for
 from .models import Movie, OmdbUsage
 from .movies import MAX_ID, SessionDep
 
@@ -56,11 +57,19 @@ class Reservation(BaseModel):
     remaining_today: int
 
 
+LanguageName = Annotated[str, Field(min_length=1, max_length=40)]
+
+
 class Scores(BaseModel):
     """All empty means OMDB does not have the movie."""
 
     imdb_rating: float | None = Field(None, ge=0, le=10)
     metacritic: int | None = Field(None, ge=0, le=100)
+    languages: list[LanguageName] | None = Field(
+        None,
+        max_length=20,
+        description="IMDb's language names, the main one first. Left out: kept as they are",
+    )
 
 
 @router.post("/reservations")
@@ -76,7 +85,8 @@ def reserve(
     movies = session.scalars(
         select(Movie)
         .where(
-            Movie.omdb_fetched_at.is_(None),
+            # Fetched before the languages were kept: fetched again, once.
+            or_(Movie.omdb_fetched_at.is_(None), Movie.imdb_languages.is_(None)),
             Movie.imdb_id.is_not(None),
             or_(
                 Movie.omdb_attempted_at.is_(None),
@@ -109,5 +119,8 @@ def store_scores(
         raise ProblemError(404, "movie_not_found", "This movie is not in the catalog")
     movie.imdb_rating = scores.imdb_rating
     movie.metacritic = scores.metacritic
+    if scores.languages is not None:
+        movie.imdb_languages = scores.languages
+        movie.main_language = code_for(scores.languages[0]) if scores.languages else None
     movie.omdb_fetched_at = now
     session.commit()

@@ -65,7 +65,7 @@ class GetRecommendations(ToolInput):
     min_runtime: int | None = Field(default=None, ge=1, le=1000, description="Minutes")
     max_runtime: int | None = Field(default=None, ge=1, le=1000, description="Minutes")
     languages: list[Language] = Field(
-        default=[], max_length=10, description="Any of these original languages"
+        default=[], max_length=10, description="Any of these main languages"
     )
     like: list[TmdbId] = Field(
         default=[],

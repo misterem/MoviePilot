@@ -129,19 +129,23 @@ def test_a_short_failure_is_retried(app, stored):
 
 def test_an_old_movie_is_refreshed_and_keeps_its_omdb_scores(app, stored, add_movie):
     add_movie(1, "Old title", tmdb_fetched_at=NOW - timedelta(days=31), imdb_rating=8.3,
-              imdb_id="tt0211915", omdb_fetched_at=NOW)  # fmt: skip
+              imdb_id="tt0211915", omdb_fetched_at=NOW,
+              imdb_languages=["French"], main_language="fr")  # fmt: skip
     run(app, FakeTmdb([[1]]), {1})
     assert stored()[1].title == "Amélie"
     assert stored()[1].imdb_rating == 8.3
+    assert (stored()[1].imdb_languages, stored()[1].main_language) == (["French"], "fr")
 
 
 def test_a_corrected_imdb_id_drops_the_scores_of_the_old_one(app, stored, add_movie):
     add_movie(1, "Old title", tmdb_fetched_at=NOW - timedelta(days=31), imdb_rating=8.3,
-              imdb_id="tt9", omdb_attempted_at=NOW, omdb_fetched_at=NOW)  # fmt: skip
+              imdb_id="tt9", omdb_attempted_at=NOW, omdb_fetched_at=NOW,
+              imdb_languages=["Korean"], main_language="ko")  # fmt: skip
     run(app, FakeTmdb([[1]]), {1})
     movie = stored()[1]
     assert movie.imdb_id == "tt0211915"
     assert movie.imdb_rating is movie.omdb_attempted_at is movie.omdb_fetched_at is None
+    assert movie.imdb_languages is movie.main_language is None
 
 
 def test_a_stored_movie_that_is_no_longer_popular_is_refreshed(app, stored, add_movie):

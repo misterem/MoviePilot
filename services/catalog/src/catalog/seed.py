@@ -37,9 +37,12 @@ CAST_SIZE = 10
 # TMDB writes "xx" for "No Language".
 LANGUAGE_CODE = re.compile(r"[a-z]{2}")
 NO_LANGUAGE = "xx"
+# From OMDB, for the IMDb id: cleared when TMDB corrects the id.
 OMDB_COLUMNS = [
     Movie.imdb_rating,
     Movie.metacritic,
+    Movie.imdb_languages,
+    Movie.main_language,
     Movie.omdb_attempted_at,
     Movie.omdb_fetched_at,
 ]

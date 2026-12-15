@@ -1,4 +1,5 @@
-"""Gets scores from OMDB and stores them in catalog, which decides how many calls are allowed."""
+"""Gets scores and languages from OMDB and stores them in catalog, which decides how many calls
+are allowed."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -46,7 +47,7 @@ class CatalogClient:
     def reserve(self, limit: int) -> list[dict[str, Any]]:
         return self._call("POST", "/omdb/reservations", {"limit": limit}).json()["movies"]
 
-    def store(self, tmdb_id: int, scores: dict[str, float | int | None]) -> None:
+    def store(self, tmdb_id: int, scores: dict[str, Any]) -> None:
         self._call("PUT", f"/omdb/scores/{tmdb_id}", scores)
 
     def _call(self, method: str, path: str, body: dict[str, Any]) -> httpx2.Response:
