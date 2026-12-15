@@ -198,7 +198,15 @@ TMDB_NAMES = {
 IMDB_NAMES = {
     "Mandarin": "zh",
     "Filipino": "tl",
+    "Catalan": "ca",
+    "Dutch": "nl",
     "Flemish": "nl",
+    "Greenlandic": "kl",
+    "Haitian Creole": "ht",
+    "Irish Gaelic": "ga",
+    "Khmer": "km",
+    "Kirghiz": "ky",
+    "Scottish Gaelic": "gd",
 }
 
 CODES = TMDB_NAMES | IMDB_NAMES
