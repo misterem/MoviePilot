@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { getJson, useApi } from "../api";
 import { MISSING, runtime } from "../movies/format";
 import { Poster } from "../movies/Poster";
@@ -33,15 +33,20 @@ type Answered = { tmdbId: number; title: string; kind: "rating" | "notSeen" | "w
 /** What Undo needs, kept while the user reads a movie's page, so coming back does not lose it. */
 type Visit = { history: Answered[]; again?: number };
 
-const visitKey = (userId: number) => `rate-visit:${userId}`;
+const KINDS: unknown[] = ["rating", "notSeen", "watchlist"] satisfies Answered["kind"][];
 
-/** The visit saved when a movie page was opened from Rate, if any (this tab only). */
-function savedVisit(userId: number): Visit {
-  try {
-    return JSON.parse(sessionStorage.getItem(visitKey(userId)) ?? "") as Visit;
-  } catch {
-    return { history: [] };
-  }
+/**
+ * The visit saved in this Rate entry of the browser history when a movie page was opened from
+ * it, so only going back to that entry continues it: Rate opened any other way starts a new one.
+ * Anything else, or another user's visit, is ignored.
+ */
+function savedVisit(state: unknown, userId: number): Visit {
+  const saved = (state as { rateVisit?: Record<string, unknown> } | null)?.rateVisit;
+  if (saved?.userId !== userId || !Array.isArray(saved.history)) return { history: [] };
+  const history = (saved.history as Partial<Answered>[]).filter(
+    (a) => typeof a?.tmdbId === "number" && typeof a.title === "string" && KINDS.includes(a.kind),
+  ) as Answered[];
+  return { history, again: typeof saved.again === "number" ? saved.again : undefined };
 }
 
 function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
@@ -56,7 +61,9 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   const [answeredHere, setAnsweredHere] = useState(false);
   // Undo goes back through this visit's answers, newest first, showing each movie again.
   // Back from a movie page, the visit saved when it was opened goes on.
-  const [saved] = useState(() => savedVisit(userId));
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [saved] = useState(() => savedVisit(location.state, userId));
   const [history, setHistory] = useState<Answered[]>(saved.history);
   const [again, setAgain] = useState<number | undefined>(saved.again);
   // One answer or undo at a time, so the history stays in step with what was saved.
@@ -67,11 +74,19 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   const { failed, finished, retry } = next;
   const last = history.at(-1);
 
-  // The saved visit is used once: Rate opened another way starts a new visit.
-  useEffect(() => sessionStorage.removeItem(visitKey(userId)), [userId]);
-
-  function onOpenMovie() {
-    sessionStorage.setItem(visitKey(userId), JSON.stringify({ history, again } satisfies Visit));
+  function onOpenMovie(event: MouseEvent<HTMLAnchorElement>) {
+    // A new tab or window: this page stays, so there is nothing to save.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    // An answer or undo still saving would be missing from the saved visit: it is a moment.
+    if (saving) {
+      event.preventDefault();
+      return;
+    }
+    // Saved in this entry of the history, which the movie page's "Back to rating" returns to.
+    const rateVisit = { userId, history, again };
+    navigate(".", { replace: true, state: { rateVisit } });
   }
 
   function onAnswered(answer: Answered) {
@@ -225,8 +240,8 @@ type CardProps = {
   saving: boolean;
   setSaving: (saving: boolean) => void;
   onAnswered: (answer: Answered) => void;
-  /** Called as a link to the movie's page is followed. */
-  onOpenMovie: () => void;
+  /** Called as a link to the movie's page is clicked, before it is followed. */
+  onOpenMovie: (event: MouseEvent<HTMLAnchorElement>) => void;
 };
 
 function RateCard({ tmdbId, ...props }: CardProps & { tmdbId: number }) {
@@ -290,22 +305,23 @@ function RateCardShown({
   ];
   return (
     <article className="movie rate-card">
-      {/* The same link as the title: one Tab stop and one name for screen readers. */}
+      {/* Poster, title and "More about it" are one link. Only the last is a Tab stop, so the
+          keyboard reaches the stars quickly; the poster is hidden from screen readers. */}
       <Link {...toMovie} className="rate-poster" tabIndex={-1} aria-hidden="true">
         <Poster title={movie.title} path={movie.poster_path} size="w500" />
       </Link>
       <div className="movie-text">
         <div>
           <h2 className="movie-title" ref={heading} tabIndex={-1}>
-            <Link {...toMovie} className="rate-title-link">
+            <Link {...toMovie} className="rate-title-link" tabIndex={-1}>
               {movie.title}
             </Link>
           </h2>
           <p className="quiet">{facts.filter(Boolean).join(", ") || MISSING}</p>
           <Link {...toMovie} className="rate-more">
-            More about{" "}
-            <span className="visually-hidden">{movie.title}</span>
-            <span aria-hidden="true">it →</span>
+            {/* Read as "More about it: <title>", starting with the words on screen. */}
+            More about it<span className="visually-hidden">: {movie.title}</span>{" "}
+            <span aria-hidden="true">→</span>
           </Link>
         </div>
         {movie.overview && <p className="movie-overview">{movie.overview}</p>}

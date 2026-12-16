@@ -645,8 +645,11 @@ h2 {
   text-decoration: none;
 }
 
-.rate-title-link:hover {
-  text-decoration: underline;
+/* Only where there is a real hover: after a tap on a phone, the underline would stay. */
+@media (hover: hover) {
+  .rate-title-link:hover {
+    text-decoration: underline;
+  }
 }
 
 .rate-more {
