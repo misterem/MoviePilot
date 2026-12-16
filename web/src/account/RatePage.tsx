@@ -303,7 +303,8 @@ function RateCardShown({
           </h2>
           <p className="quiet">{facts.filter(Boolean).join(", ") || MISSING}</p>
           <Link {...toMovie} className="rate-more">
-            More about <span className="visually-hidden">{movie.title}</span>
+            More about{" "}
+            <span className="visually-hidden">{movie.title}</span>
             <span aria-hidden="true">it →</span>
           </Link>
         </div>

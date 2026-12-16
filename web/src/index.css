@@ -636,6 +636,7 @@ h2 {
 /* The poster, title and "More about it" open the movie page; its "Back to rating" returns. */
 .rate-poster {
   display: block;
+  text-decoration: none;
   flex: none;
   width: min(360px, 100%);
 }
@@ -649,9 +650,9 @@ h2 {
 }
 
 .rate-more {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
+  /* Inline-block, not flex, keeps the space in "More about it"; the padding makes it 44 px tall. */
+  display: inline-block;
+  padding-block: 0.625rem;
   color: var(--quiet);
   font-weight: 600;
 }

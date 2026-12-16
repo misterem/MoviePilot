@@ -31,3 +31,12 @@ Lint, `tsc`, tests and `npm run build` in `web/`; in the running app on 8080, on
 
 ## Docs
 `docs/spec.md`: one line in the onboarding flow (each movie links to its page; back returns to the same movie).
+
+## Agreed
+All four choices as proposed: poster, title and "More about it →"; same tab; "← Back to rating" plus the browser's Back; Undo kept in `sessionStorage`.
+
+## Checked locally
+- `web/`: lint, `tsc`, 108 Vitest tests and `npm run build` pass. `scripts/e2e.sh` passes (main flow, phone, ai down).
+- On the test stack (fake sign-in), desktop and phone size: answered a movie, opened the next one's page from its poster, "Back to rating" showed the same movie with Undo, and Undo brought back the answered one.
+- Failure: with catalog stopped, the movie page says it could not be loaded and still shows "Back to rating".
+- Found and fixed while checking: "More about it" lost its space as a flex box (now inline-block), and the no-poster placeholder's title was underlined by the new link.
