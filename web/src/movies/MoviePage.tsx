@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { MovieActions } from "../account/MovieActions";
 import { ApiError, useApi } from "../api";
 import { MovieMatch } from "../recommendations/Match";
@@ -12,8 +12,20 @@ import type { MovieDetail } from "./types";
 
 export function MoviePage() {
   const { id = "" } = useParams();
-  // Only a number is an id. Anything else could change the path that is requested.
-  return /^\d+$/.test(id) ? <Movie key={id} id={id} /> : <MovieNotFound />;
+  const navigate = useNavigate();
+  // Opened from Rate: back there to the same movie. Not on a link opened another way.
+  const fromRate = (useLocation().state as { from?: string } | null)?.from === "rate";
+  return (
+    <>
+      {fromRate && (
+        <button type="button" className="link-button back-link" onClick={() => navigate(-1)}>
+          ← Back to rating
+        </button>
+      )}
+      {/* Only a number is an id. Anything else could change the path that is requested. */}
+      {/^\d+$/.test(id) ? <Movie key={id} id={id} /> : <MovieNotFound />}
+    </>
+  );
 }
 
 function MovieNotFound() {

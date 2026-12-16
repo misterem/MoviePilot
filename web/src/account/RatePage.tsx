@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { getJson, useApi } from "../api";
 import { MISSING, runtime } from "../movies/format";
 import { Poster } from "../movies/Poster";
@@ -29,6 +30,25 @@ export function RatePage() {
 /** An answer given on this visit to Rate, so it can be undone. */
 type Answered = { tmdbId: number; title: string; kind: "rating" | "notSeen" | "watchlist" };
 
+/** What Undo needs, kept while the user reads a movie's page, so coming back does not lose it. */
+type Visit = { history: Answered[]; again?: number };
+
+const KINDS: unknown[] = ["rating", "notSeen", "watchlist"] satisfies Answered["kind"][];
+
+/**
+ * The visit saved in this Rate entry of the browser history when a movie page was opened from
+ * it, so only going back to that entry continues it: Rate opened any other way starts a new one.
+ * Anything else, or another user's visit, is ignored.
+ */
+function savedVisit(state: unknown, userId: number): Visit {
+  const saved = (state as { rateVisit?: Record<string, unknown> } | null)?.rateVisit;
+  if (saved?.userId !== userId || !Array.isArray(saved.history)) return { history: [] };
+  const history = (saved.history as Partial<Answered>[]).filter(
+    (a) => typeof a?.tmdbId === "number" && typeof a.title === "string" && KINDS.includes(a.kind),
+  ) as Answered[];
+  return { history, again: typeof saved.again === "number" ? saved.again : undefined };
+}
+
 function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   const { removeRating, removeNotSeen, setWatchlist } = useAccount();
   const answered = new Set([
@@ -40,14 +60,40 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   // After the first answer, the keyboard continues at the next movie's title.
   const [answeredHere, setAnsweredHere] = useState(false);
   // Undo goes back through this visit's answers, newest first, showing each movie again.
-  const [history, setHistory] = useState<Answered[]>([]);
-  const [again, setAgain] = useState<number>();
+  // Back from a movie page, the visit saved when it was opened goes on.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [saved] = useState(() => savedVisit(location.state, userId));
+  const [history, setHistory] = useState<Answered[]>(saved.history);
+  const [again, setAgain] = useState<number | undefined>(saved.again);
+  // Read once, then cleared from the history entry: back to it again later (say from Browse),
+  // an answer undone since must not be offered again. A reload of Rate starts a new visit.
+  const restored = (location.state as { rateVisit?: unknown } | null)?.rateVisit !== undefined;
+  useEffect(() => {
+    if (restored) navigate(".", { replace: true, state: null });
+  }, [restored, navigate]);
   // One answer or undo at a time, so the history stays in step with what was saved.
   const [saving, setSaving] = useState(false);
   const [undoFailed, setUndoFailed] = useState(false);
-  const tmdbId = again ?? next.tmdbId;
+  // A movie shown again by Undo, unless it was answered on its page meanwhile.
+  const tmdbId = again !== undefined && !answered.has(again) ? again : next.tmdbId;
   const { failed, finished, retry } = next;
   const last = history.at(-1);
+
+  function onOpenMovie(event: MouseEvent<HTMLAnchorElement>) {
+    // A new tab or window: this page stays, so there is nothing to save.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    // An answer or undo still saving would be missing from the saved visit: it is a moment.
+    if (saving) {
+      event.preventDefault();
+      return;
+    }
+    // Saved in this entry of the history, which the movie page's "Back to rating" returns to.
+    const rateVisit = { userId, history, again };
+    navigate(".", { replace: true, state: { rateVisit } });
+  }
 
   function onAnswered(answer: Answered) {
     setHistory((done) => [...done, answer]);
@@ -98,6 +144,7 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
           saving={saving}
           setSaving={setSaving}
           onAnswered={onAnswered}
+          onOpenMovie={onOpenMovie}
         />
       )}
       {tmdbId === undefined && failed && (
@@ -199,6 +246,8 @@ type CardProps = {
   saving: boolean;
   setSaving: (saving: boolean) => void;
   onAnswered: (answer: Answered) => void;
+  /** Called as a link to the movie's page is clicked, before it is followed. */
+  onOpenMovie: (event: MouseEvent<HTMLAnchorElement>) => void;
 };
 
 function RateCard({ tmdbId, ...props }: CardProps & { tmdbId: number }) {
@@ -223,6 +272,7 @@ function RateCardShown({
   saving,
   setSaving,
   onAnswered,
+  onOpenMovie,
 }: CardProps & { movie: MovieDetail }) {
   const { rate, answerNotSeen, setWatchlist } = useAccount();
   const [failed, setFailed] = useState(false);
@@ -252,6 +302,8 @@ function RateCardShown({
   }
 
   const id = movie.tmdb_id;
+  // The movie page, to read more before answering; its "Back to rating" returns here.
+  const toMovie = { to: `/movies/${id}`, state: { from: "rate" }, onClick: onOpenMovie };
   const facts = [
     movie.year,
     movie.runtime && runtime(movie.runtime),
@@ -259,13 +311,24 @@ function RateCardShown({
   ];
   return (
     <article className="movie rate-card">
-      <Poster title={movie.title} path={movie.poster_path} size="w500" />
+      {/* Poster, title and "More about it" are one link. Only the last is a Tab stop, so the
+          keyboard reaches the stars quickly; the poster is hidden from screen readers. */}
+      <Link {...toMovie} className="rate-poster" tabIndex={-1} aria-hidden="true">
+        <Poster title={movie.title} path={movie.poster_path} size="w500" />
+      </Link>
       <div className="movie-text">
         <div>
           <h2 className="movie-title" ref={heading} tabIndex={-1}>
-            {movie.title}
+            <Link {...toMovie} className="rate-title-link" tabIndex={-1}>
+              {movie.title}
+            </Link>
           </h2>
           <p className="quiet">{facts.filter(Boolean).join(", ") || MISSING}</p>
+          <Link {...toMovie} className="rate-more">
+            {/* Read as "More about it: <title>", starting with the words on screen. */}
+            More about it<span className="visually-hidden">: {movie.title}</span>{" "}
+            <span aria-hidden="true">→</span>
+          </Link>
         </div>
         {movie.overview && <p className="movie-overview">{movie.overview}</p>}
         {/* On a phone, a bar fixed to the bottom of the screen (CSS). */}
