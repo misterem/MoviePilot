@@ -633,6 +633,33 @@ h2 {
   font-size: clamp(3rem, 8vw, 5.5rem);
 }
 
+/* The poster, title and "More about it" open the movie page; its "Back to rating" returns. */
+.rate-poster {
+  display: block;
+  flex: none;
+  width: min(360px, 100%);
+}
+
+.rate-title-link {
+  text-decoration: none;
+}
+
+.rate-title-link:hover {
+  text-decoration: underline;
+}
+
+.rate-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--quiet);
+  font-weight: 600;
+}
+
+.back-link {
+  margin-bottom: 0.75rem;
+}
+
 .rate-question {
   margin: 0 0 0.5rem;
   font-weight: 600;

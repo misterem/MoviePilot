@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { getJson, useApi } from "../api";
 import { MISSING, runtime } from "../movies/format";
 import { Poster } from "../movies/Poster";
@@ -29,6 +30,20 @@ export function RatePage() {
 /** An answer given on this visit to Rate, so it can be undone. */
 type Answered = { tmdbId: number; title: string; kind: "rating" | "notSeen" | "watchlist" };
 
+/** What Undo needs, kept while the user reads a movie's page, so coming back does not lose it. */
+type Visit = { history: Answered[]; again?: number };
+
+const visitKey = (userId: number) => `rate-visit:${userId}`;
+
+/** The visit saved when a movie page was opened from Rate, if any (this tab only). */
+function savedVisit(userId: number): Visit {
+  try {
+    return JSON.parse(sessionStorage.getItem(visitKey(userId)) ?? "") as Visit;
+  } catch {
+    return { history: [] };
+  }
+}
+
 function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   const { removeRating, removeNotSeen, setWatchlist } = useAccount();
   const answered = new Set([
@@ -40,14 +55,24 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   // After the first answer, the keyboard continues at the next movie's title.
   const [answeredHere, setAnsweredHere] = useState(false);
   // Undo goes back through this visit's answers, newest first, showing each movie again.
-  const [history, setHistory] = useState<Answered[]>([]);
-  const [again, setAgain] = useState<number>();
+  // Back from a movie page, the visit saved when it was opened goes on.
+  const [saved] = useState(() => savedVisit(userId));
+  const [history, setHistory] = useState<Answered[]>(saved.history);
+  const [again, setAgain] = useState<number | undefined>(saved.again);
   // One answer or undo at a time, so the history stays in step with what was saved.
   const [saving, setSaving] = useState(false);
   const [undoFailed, setUndoFailed] = useState(false);
-  const tmdbId = again ?? next.tmdbId;
+  // A movie shown again by Undo, unless it was answered on its page meanwhile.
+  const tmdbId = again !== undefined && !answered.has(again) ? again : next.tmdbId;
   const { failed, finished, retry } = next;
   const last = history.at(-1);
+
+  // The saved visit is used once: Rate opened another way starts a new visit.
+  useEffect(() => sessionStorage.removeItem(visitKey(userId)), [userId]);
+
+  function onOpenMovie() {
+    sessionStorage.setItem(visitKey(userId), JSON.stringify({ history, again } satisfies Visit));
+  }
 
   function onAnswered(answer: Answered) {
     setHistory((done) => [...done, answer]);
@@ -98,6 +123,7 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
           saving={saving}
           setSaving={setSaving}
           onAnswered={onAnswered}
+          onOpenMovie={onOpenMovie}
         />
       )}
       {tmdbId === undefined && failed && (
@@ -199,6 +225,8 @@ type CardProps = {
   saving: boolean;
   setSaving: (saving: boolean) => void;
   onAnswered: (answer: Answered) => void;
+  /** Called as a link to the movie's page is followed. */
+  onOpenMovie: () => void;
 };
 
 function RateCard({ tmdbId, ...props }: CardProps & { tmdbId: number }) {
@@ -223,6 +251,7 @@ function RateCardShown({
   saving,
   setSaving,
   onAnswered,
+  onOpenMovie,
 }: CardProps & { movie: MovieDetail }) {
   const { rate, answerNotSeen, setWatchlist } = useAccount();
   const [failed, setFailed] = useState(false);
@@ -252,6 +281,8 @@ function RateCardShown({
   }
 
   const id = movie.tmdb_id;
+  // The movie page, to read more before answering; its "Back to rating" returns here.
+  const toMovie = { to: `/movies/${id}`, state: { from: "rate" }, onClick: onOpenMovie };
   const facts = [
     movie.year,
     movie.runtime && runtime(movie.runtime),
@@ -259,13 +290,22 @@ function RateCardShown({
   ];
   return (
     <article className="movie rate-card">
-      <Poster title={movie.title} path={movie.poster_path} size="w500" />
+      {/* The same link as the title: one Tab stop and one name for screen readers. */}
+      <Link {...toMovie} className="rate-poster" tabIndex={-1} aria-hidden="true">
+        <Poster title={movie.title} path={movie.poster_path} size="w500" />
+      </Link>
       <div className="movie-text">
         <div>
           <h2 className="movie-title" ref={heading} tabIndex={-1}>
-            {movie.title}
+            <Link {...toMovie} className="rate-title-link">
+              {movie.title}
+            </Link>
           </h2>
           <p className="quiet">{facts.filter(Boolean).join(", ") || MISSING}</p>
+          <Link {...toMovie} className="rate-more">
+            More about <span className="visually-hidden">{movie.title}</span>
+            <span aria-hidden="true">it →</span>
+          </Link>
         </div>
         {movie.overview && <p className="movie-overview">{movie.overview}</p>}
         {/* On a phone, a bar fixed to the bottom of the screen (CSS). */}

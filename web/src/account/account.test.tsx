@@ -47,6 +47,7 @@ function summary({ tmdb_id, title, year, poster_path, imdb_rating }: MovieDetail
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   requests = [];
   mine = { ratings: [], watchlist: [], not_seen: [] };
   session = true;
@@ -365,6 +366,58 @@ test("add to watchlist on the rate page moves on too, and says how it differs", 
   fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
   expect(await screen.findByRole("heading", { name: "Her" })).toBeTruthy();
   expect(sent("PUT", `${UR}/me/watchlist/1`)).toHaveLength(1);
+});
+
+test("the movie on rate links to its page, which leads back to the same movie", async () => {
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Arrival" });
+  // The title and a visible text link; the poster link repeats them, so it is not a Tab stop.
+  const title = within(screen.getByRole("heading", { name: "Arrival" })).getByRole("link");
+  expect(title.getAttribute("href")).toBe("/movies/1");
+  const more = screen.getByRole("link", { name: "More about Arrival" });
+  expect(more.getAttribute("href")).toBe("/movies/1");
+  fireEvent.click(more);
+  expect(await screen.findByRole("heading", { level: 1, name: "Arrival" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "← Back to rating" }));
+  expect(await screen.findByRole("heading", { level: 2, name: "Arrival" })).toBeTruthy();
+});
+
+test("the answer controls on rate answer and do not open the movie page", async () => {
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Arrival" });
+  fireEvent.click(screen.getByRole("button", { name: "4 of 5 stars" }));
+  expect(await screen.findByRole("heading", { level: 2, name: "Her" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "← Back to rating" })).toBeNull();
+});
+
+test("a movie page not opened from rate has no way back to rating", async () => {
+  renderAt("/movies/1");
+  expect(await screen.findByRole("heading", { level: 1, name: "Arrival" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "← Back to rating" })).toBeNull();
+});
+
+test("a movie page that fails to load still leads back to rating", async () => {
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Arrival" });
+  answers["GET /api/catalog/movies/1"] = 503;
+  fireEvent.click(screen.getByRole("link", { name: "More about Arrival" }));
+  expect(await screen.findByText("The movie could not be loaded.")).toBeTruthy();
+  answers["GET /api/catalog/movies/1"] = MOVIES[0];
+  fireEvent.click(screen.getByRole("button", { name: "← Back to rating" }));
+  expect(await screen.findByRole("heading", { level: 2, name: "Arrival" })).toBeTruthy();
+});
+
+test("undo still works after a look at the movie page", async () => {
+  renderAt("/rate");
+  await screen.findByRole("heading", { name: "Arrival" });
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  await screen.findByRole("heading", { name: "Her" });
+  fireEvent.click(screen.getByRole("link", { name: "More about Her" }));
+  fireEvent.click(await screen.findByRole("button", { name: "← Back to rating" }));
+  await screen.findByRole("heading", { level: 2, name: "Her" });
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Arrival" }));
+  expect(await screen.findByRole("heading", { level: 2, name: "Arrival" })).toBeTruthy();
+  expect(sent("DELETE", `${UR}/me/not-seen/1`)).toHaveLength(1);
 });
 
 test("my movies shows the watchlist and the ratings with their stars", async () => {
