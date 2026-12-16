@@ -66,6 +66,12 @@ function RateFeed({ userId, answers }: { userId: number; answers: Answers }) {
   const [saved] = useState(() => savedVisit(location.state, userId));
   const [history, setHistory] = useState<Answered[]>(saved.history);
   const [again, setAgain] = useState<number | undefined>(saved.again);
+  // Read once, then cleared from the history entry: back to it again later (say from Browse),
+  // an answer undone since must not be offered again. A reload of Rate starts a new visit.
+  const restored = (location.state as { rateVisit?: unknown } | null)?.rateVisit !== undefined;
+  useEffect(() => {
+    if (restored) navigate(".", { replace: true, state: null });
+  }, [restored, navigate]);
   // One answer or undo at a time, so the history stays in step with what was saved.
   const [saving, setSaving] = useState(false);
   const [undoFailed, setUndoFailed] = useState(false);

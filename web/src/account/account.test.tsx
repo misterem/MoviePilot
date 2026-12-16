@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "../App";
 import type { MovieDetail, MovieSummary } from "../movies/types";
@@ -438,6 +438,26 @@ test("rate opened another way after the movie page starts a new visit, without u
   expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
 });
 
+test("an undone answer is not offered again when rate is reached by back later", async () => {
+  // A router whose history can go back, like the browser's Back.
+  const router = createMemoryRouter([{ path: "*", element: <App /> }], {
+    initialEntries: ["/rate"],
+  });
+  render(<RouterProvider router={router} />);
+  await screen.findByRole("heading", { name: "Arrival" });
+  fireEvent.click(screen.getByRole("button", { name: "Haven't seen it" }));
+  await screen.findByRole("heading", { name: "Her" });
+  fireEvent.click(screen.getByRole("link", { name: "More about it: Her" }));
+  fireEvent.click(await screen.findByRole("button", { name: "← Back to rating" }));
+  await screen.findByRole("heading", { level: 2, name: "Her" });
+  fireEvent.click(screen.getByRole("button", { name: "Undo your answer for Arrival" }));
+  await screen.findByRole("heading", { level: 2, name: "Arrival" });
+  fireEvent.click(screen.getByRole("link", { name: "Browse" }));
+  await act(() => router.navigate(-1));
+  await screen.findByRole("heading", { level: 2, name: "Arrival" });
+  expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+});
+
 test("a saved visit that is broken or another user's is ignored", async () => {
   for (const rateVisit of [null, "x", {}, { userId: 1, history: [null, { tmdbId: "1" }] }]) {
     renderAt({ pathname: "/rate", state: { rateVisit } });
@@ -465,7 +485,7 @@ test("a movie brought back by undo and then rated on its page is not shown again
   expect(await screen.findByRole("heading", { level: 2, name: "Her" })).toBeTruthy();
 });
 
-test("while an answer is saving, the movie page waits for it", async () => {
+test("while an answer is saving, a click on the movie page link is ignored", async () => {
   renderAt("/rate");
   await screen.findByRole("heading", { name: "Arrival" });
   let saved: (response: Response) => void = () => {};

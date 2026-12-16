@@ -44,8 +44,11 @@ All four choices as proposed: poster, title and "More about it →"; same tab; "
 ## Review fixes
 The review found that Undo was saved in `sessionStorage` and only cleared when Rate opened again, so an old Undo history came back on a later visit (for example Browse, then Rate). Fixed:
 - The visit (`userId`, history, the movie brought back by Undo) is saved with `navigate(".", { replace: true, state })` in Rate's own history entry as the link is clicked. Only Back to that entry restores it; Rate opened from the menu is a new entry, without it. It is checked before use: anything broken, or another user's, is ignored.
-- A Ctrl/Cmd/Shift/Alt-click or a middle click (new tab or window) saves nothing. While an answer or undo is saving, the link waits instead, so the saved history is complete.
+- A Ctrl/Cmd/Shift/Alt-click or a middle click (new tab or window) saves nothing. While an answer or undo is saving, a click on the link is ignored (click again a moment later), so the saved history is complete.
 - "More about it" is read as "More about it: <title>", starting with the words on screen (WCAG 2.5.3).
 - One Tab stop per movie, and the title's hover underline only where there is a real hover.
 - Tests for all of these, and for a movie brought back by Undo and then rated on its page.
 - Known and accepted: if an answer was changed on the movie page, Undo removes the answer as it is now (for example a new rating). In the normal flow this only concerns the movie Undo just brought back.
+
+## Second review
+- Rate cleared nothing after reading the saved visit, so after an Undo, Browse and the browser's Back, the undone answer was offered again. Now Rate clears it from its history entry once read (`navigate(".", { replace: true, state: null })`). The cost: reloading Rate starts without Undo.
