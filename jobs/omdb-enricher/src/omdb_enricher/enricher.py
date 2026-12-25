@@ -15,7 +15,7 @@ BATCH = 20
 MAX_FAILURES = 5
 
 
-# Caddy answers these while catalog is not running; no answer at all means EC2 is stopped.
+# CloudFront (or Caddy, locally) answers these while catalog is not running; no answer at all means EC2 is stopped.
 UNREACHABLE_STATUSES = {502, 503, 504}
 
 
