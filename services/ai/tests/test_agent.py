@@ -4,16 +4,20 @@ filters, and what the model was given back."""
 
 import json
 import time
+from datetime import timedelta
 from itertools import count
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
+from sqlalchemy.orm import Session
 
 from ai import agent_graph
 from ai.llm import ChatTimeout, ChatUnavailable
+from ai.models import DailyUsage
 
 # The same as in conftest.py, which tests cannot import.
-DANA = 1
+DANA, LEE = 1, 2
 ARRIVAL, HER, MOON, SAW = 329865, 152601, 17431, 176
 GALAXY_QUEST, PALM_SPRINGS, SAFETY, INTERSTELLAR = 926, 587792, 84332, 157336
 
@@ -551,6 +555,26 @@ def test_at_most_a_few_requests_an_hour_failed_ones_included(as_user, chat):
     response = ask(dana)
     assert_problem(response, 429, "too_many_requests")
     assert "3" in response.json()["detail"]
+
+
+def test_all_users_together_are_limited_per_day(as_user, chat, app):
+    app.state.settings.asks_per_day = 4
+    chat.script = [ChatUnavailable("ThrottlingException")] * 5
+    dana, lee = as_user(DANA), as_user(LEE)
+    for _ in range(3):
+        assert_problem(ask(dana), 503, "agent_unavailable")
+    # Over their own limit: refused before the site's count, so it uses up nobody else's asks.
+    assert_problem(ask(dana), 429, "too_many_requests")
+    assert_problem(ask(lee), 503, "agent_unavailable")
+    calls = len(chat.calls)
+    assert_problem(ask(lee), 429, "daily_limit_reached")
+    assert len(chat.calls) == calls
+
+    # The next day the site may ask again.
+    with Session(app.state.engine) as session:
+        session.execute(update(DailyUsage).values(day=DailyUsage.day - timedelta(days=1)))
+        session.commit()
+    assert_problem(ask(lee), 503, "agent_unavailable")
 
 
 @pytest.mark.parametrize("request_text", ["", "hi", "x" * 201])

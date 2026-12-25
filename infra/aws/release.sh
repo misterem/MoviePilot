@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds and ships a release; GitHub Actions runs it after a merge to main, and it can be run by
-# hand with AWS credentials. Needs Docker with buildx, on an ARM machine or with QEMU.
+# hand: AWS_PROFILE=moviepilot-lab infra/aws/release.sh (from a feature branch, to try it on AWS).
+# Needs Docker with buildx, on an ARM machine or with QEMU.
 #  1. ARM images → ECR, tagged with the commit and "latest"
 #  2. release files (compose files, scripts) → s3://<bucket>/release/
 #  3. the OMDB Lambda → the new image (once the stack has it)
@@ -10,18 +11,15 @@
 #     so the new UI does not call an API that is not there yet.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-STACK=${STACK:-moviepilot}
-export AWS_REGION=${AWS_REGION:-us-east-1}
+source infra/aws/common.sh
+name_the_account
 version=${GITHUB_SHA:-$(git rev-parse HEAD)}
 version=${version:0:12}
 
-output() {
-  aws cloudformation describe-stacks --stack-name "$STACK" \
-    --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
-}
 bucket=$(output BucketName)
 instance=$(output InstanceId)
 registry=$(output Registry)
+[[ -n "$bucket" ]] || { echo "Create the stack first; see the README" >&2; exit 1; }
 function=$(output OmdbFunctionName)
 web_bucket=$(output WebBucketName)
 distribution=$(output DistributionId)
@@ -44,7 +42,6 @@ build() {  # name, then docker build arguments
 for service in users-ratings catalog recommender ai; do
   build "$service" -f services/Dockerfile --build-arg "SERVICE=$service" .
 done
-build web --build-arg "VERSION=$version" web
 docker buildx build --platform linux/arm64 --target dist --build-arg "VERSION=$version" \
   --output "type=local,dest=$ui" web
 build omdb-enricher -f jobs/omdb-enricher/Dockerfile.lambda .
@@ -58,7 +55,7 @@ echo "$version" >"$staging/VERSION"
 aws s3 sync --only-show-errors --delete "$staging/" "s3://$bucket/release/"
 echo "Release files $version uploaded"
 
-if [[ -n "$function" && "$function" != "None" ]]; then
+if [[ -n "$function" ]]; then
   aws lambda update-function-code --function-name "$function" \
     --image-uri "$registry/moviepilot/omdb-enricher:$version" --output text --query LastUpdateStatus
   aws lambda wait function-updated-v2 --function-name "$function"
@@ -68,7 +65,7 @@ fi
 # The UI in S3. Built files have a new name in every release: cached for a year, and the old ones
 # stay for pages still open on them. index.html is checked on every visit and refreshed at the edge.
 publish_ui() {
-  [[ -n "$web_bucket" && "$web_bucket" != None ]] || return 0
+  [[ -n "$web_bucket" ]] || return 0
   aws s3 sync --only-show-errors "$ui/assets/" "s3://$web_bucket/assets/" \
     --cache-control "public, max-age=31536000, immutable"
   aws s3 sync --only-show-errors --delete "$ui/" "s3://$web_bucket/" \
@@ -84,28 +81,13 @@ state=$(aws ec2 describe-instances --instance-ids "$instance" \
   --query 'Reservations[0].Instances[0].State.Name' --output text)
 if [[ "$state" != running ]]; then
   publish_ui
-  echo "::notice::The instance is $state (the course account stops it on a schedule). Its next boot runs $version."
+  echo "::notice::The instance is $state. Its next boot runs $version."
   exit 0
 fi
 
 # $BUCKET is expanded on the instance, from its /etc/moviepilot/config.
 # shellcheck disable=SC2016
-command_id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
-  --comment "deploy $version" --timeout-seconds 60 \
-  --parameters '{"executionTimeout":["900"],"commands":["set -euo pipefail",". /etc/moviepilot/config","aws s3 sync --only-show-errors --delete --exact-timestamps s3://$BUCKET/release/ /opt/moviepilot/","bash /opt/moviepilot/infra/aws/ec2/deploy.sh"]}' \
-  --query Command.CommandId --output text)
-echo "Deploying $version on $instance (command $command_id)"
-for _ in $(seq 180); do
-  sleep 5
-  status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance" \
-    --query Status --output text 2>/dev/null || echo Pending)
-  case "$status" in
-    Pending | InProgress | Delayed) continue ;;
-    *) break ;;
-  esac
-done
-aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance" \
-  --query '[StandardOutputContent, StandardErrorContent]' --output text
-[[ "$status" == Success ]] || { echo "::error::Deploy ended with status $status"; exit 1; }
+run_on_instance "deploy $version" 900 '["set -euo pipefail",". /etc/moviepilot/config","aws s3 sync --only-show-errors --delete --exact-timestamps s3://$BUCKET/release/ /opt/moviepilot/","bash /opt/moviepilot/infra/aws/ec2/deploy.sh"]' \
+  || { echo "::error::The deploy failed"; exit 1; }
 publish_ui
 echo "Deployed $version"

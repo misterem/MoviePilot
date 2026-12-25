@@ -1,10 +1,11 @@
 #!/bin/bash
-# Run once, by hand, with your AWS credentials: creates the SSM parameters the site reads at boot
-# (/moviepilot/*). Passwords and secrets are generated; you are asked for the rest, without echo.
-# Existing parameters are left alone, so it is safe to run again; --replace NAME makes or asks for a
-# new value for one (not for database passwords).
+# Run once per account, by hand (AWS_PROFILE=moviepilot-live infra/aws/put-secrets.sh): creates the
+# SSM parameters the site reads at boot (/moviepilot/*). Passwords and secrets are generated; you
+# are asked for the rest, without echo. Existing parameters are left alone, so it is safe to run
+# again; --replace NAME makes or asks for a new value for one (not for database passwords).
 set -euo pipefail
-export AWS_REGION=${AWS_REGION:-us-east-1}
+source "$(dirname "$0")/common.sh"
+name_the_account
 replace=${2:-}
 [[ "${1:-}" == "--replace" ]] || replace=""
 case "$replace" in
@@ -50,7 +51,7 @@ ask SITE_ADDRESS String "The site's domain, e.g. movies.example.com (no https://
 ask GOOGLE_CLIENT_ID String "Google OAuth client ID"
 ask TMDB_API_KEY SecureString "TMDB API key (v3)"
 ask OMDB_API_KEY SecureString "OMDB API key"
-ask AWS_BEARER_TOKEN_BEDROCK SecureString "Bedrock API key (the embed job and the ai service use it)"
+ask AWS_BEARER_TOKEN_BEDROCK SecureString "Bedrock API key (empty in the live account: it uses a role)"
 ask LANGFUSE_PUBLIC_KEY String "Langfuse public key, pk-lf-... (empty to skip: no tracing)"
 ask LANGFUSE_SECRET_KEY SecureString "Langfuse secret key, sk-lf-... (empty to skip: no tracing)"
 ask LANGFUSE_HOST String "Langfuse host, e.g. https://cloud.langfuse.com or https://us.cloud.langfuse.com"

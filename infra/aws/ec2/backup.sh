@@ -21,4 +21,12 @@ pg pg_restore --list <"$file" >/dev/null   # readable and complete
 key="backups/$(date -u +%Y-%m-%dT%H-%M-%SZ)-$reason.dump"
 aws s3 cp --only-show-errors "$file" "s3://$BUCKET/$key"
 log "Backup $key ($(du -h "$file" | cut -f1))"
+metric BackupDone 1
+# The first backup of a month is also kept for a year (the others for 14 days).
+month="monthly/$(date -u +%Y-%m).dump"
+# shellcheck disable=SC2016  # a JMESPath literal, not a shell expression
+if [[ "$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$month" \
+  --query 'length(Contents || `[]`)' --output text)" == 0 ]]; then
+  aws s3 cp --only-show-errors "$file" "s3://$BUCKET/$month" && log "Kept as $month"
+fi || log "Could not keep $month; the next backup tries again"
 echo "$key"

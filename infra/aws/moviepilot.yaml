@@ -2,22 +2,29 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   MoviePilot: CloudFront (HTTPS with an ACM certificate) serves the UI from S3 and sends /api to
   one EC2 instance running docker compose (four services, Postgres on its own EBS volume); images
-  in ECR, backups and release files in S3, and the OMDB job as an hourly Lambda. The account is
-  shared, so every name starts with moviepilot.
+  in ECR, backups and release files in S3, and the OMDB job as a scheduled Lambda. The live site also
+  needs infra/aws/account.yaml. The lab's account is shared, so every name starts with moviepilot.
 
 Parameters:
+  Environment:
+    Type: String
+    # The one difference between the two accounts; no default, so that it is always a choice.
+    # live: alarms, and Bedrock through a role. lab (the course account, for trying features on
+    # AWS): neither; Bedrock through an API key in SSM, because the account's rules block Titan.
+    AllowedValues: [live, lab]
   AmiId:
     Type: AWS::EC2::Image::Id
     # Amazon Linux 2023, ARM. Pinned: resolving "latest" on every stack update would replace
     # the instance. Newer ones: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
-    Default: ami-0b8bfede19f8da7aa
+    Default: ami-01d69e138e815563d
   InstanceType:
     Type: String
     Default: t4g.small
     AllowedValues: [t4g.small, t4g.medium]
   AvailabilityZone:
     Type: AWS::EC2::AvailabilityZone::Name
-    # The default VPC's only default subnet.
+    # Where the default VPC has a subnet and t4g.small exists (aws ec2
+    # describe-instance-type-offerings --location-type availability-zone shows it).
     Default: us-east-1a
   GitHubRepository:
     Type: String
@@ -35,10 +42,12 @@ Parameters:
   Edge:
     Type: String
     # The HTTPS front: "certificate" asks ACM for the site's certificate (validated by a DNS
-    # record you add; the stack waits for it), "on" adds the CloudFront distribution in front of
-    # the site. The domain comes from SSM, so it stays out of the repository.
+    # record you add; the stack waits for it), "preview" adds the CloudFront distribution at its own
+    # address only, "on" gives it the site's domain too. A domain can be on one distribution in all
+    # of AWS: to move it from another account, see docs/plans/own-aws-move.md. The domain comes from
+    # SSM, so it stays out of the repository.
     Default: "off"
-    AllowedValues: ["off", certificate, "on"]
+    AllowedValues: ["off", certificate, preview, "on"]
   CloudFrontPrefixList:
     Type: String
     # com.amazonaws.global.cloudfront.origin-facing in us-east-1: CloudFront's addresses toward
@@ -48,7 +57,11 @@ Parameters:
 Conditions:
   WithLambda: !Equals [!Ref CreateOmdbLambda, "true"]
   WithCertificate: !Not [!Equals [!Ref Edge, "off"]]
-  WithCdn: !Equals [!Ref Edge, "on"]
+  WithCdn: !Or [!Equals [!Ref Edge, preview], !Equals [!Ref Edge, "on"]]
+  WithDomain: !Equals [!Ref Edge, "on"]
+  IsLive: !Equals [!Ref Environment, live]
+  LiveWithCdn: !And [!Condition IsLive, !Condition WithCdn]
+  LiveWithLambda: !And [!Condition IsLive, !Condition WithLambda]
 
 Resources:
   # ---------- Storage ----------
@@ -74,6 +87,11 @@ Resources:
             Status: Enabled
             Prefix: backups/
             ExpirationInDays: 14
+          # The first backup of each month (ec2/backup.sh).
+          - Id: old-monthly-backups
+            Status: Enabled
+            Prefix: monthly/
+            ExpirationInDays: 365
           - Id: unfinished-uploads
             Status: Enabled
             AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
@@ -126,14 +144,6 @@ Resources:
       ImageScanningConfiguration: {ScanOnPush: true}
       LifecyclePolicy: {LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'}
       Tags: [{Key: Project, Value: moviepilot}]
-  WebRepository:
-    Type: AWS::ECR::Repository
-    Properties:
-      RepositoryName: moviepilot/web
-      EmptyOnDelete: true
-      ImageScanningConfiguration: {ScanOnPush: true}
-      LifecyclePolicy: {LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'}
-      Tags: [{Key: Project, Value: moviepilot}]
   OmdbEnricherRepository:
     Type: AWS::ECR::Repository
     Properties:
@@ -154,11 +164,9 @@ Resources:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupName: moviepilot-web
+      # Old words, kept on purpose: another description would replace the group. The only way in is
+      # CloudFrontIngress below; shell access is through SSM.
       GroupDescription: MoviePilot - HTTP and HTTPS only (shell access through SSM)
-      SecurityGroupIngress:
-        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: "HTTP: certificate checks, redirect to HTTPS"}
-        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS}
-        - {IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTP/3}
       Tags: [{Key: Project, Value: moviepilot}]
 
   InstanceRole:
@@ -194,7 +202,7 @@ Resources:
               # Writes only backups: it runs the release files as root, so it must not change them.
               - Effect: Allow
                 Action: s3:PutObject
-                Resource: !Sub "${Bucket.Arn}/backups/*"
+                Resource: [!Sub "${Bucket.Arn}/backups/*", !Sub "${Bucket.Arn}/monthly/*"]
               - Effect: Allow
                 Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
                 Resource:
@@ -203,9 +211,103 @@ Resources:
               - Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
                 Resource: !Sub "${AppLogGroup.Arn}"
-              # No Bedrock: nothing on the instance calls it yet. The embed job uses the
-              # Bedrock API key from SSM.
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition: {StringEquals: {cloudwatch:namespace: MoviePilot}}
+              # No Bedrock here: this role reads every secret, so the containers never get it. They
+              # get the Bedrock role's credentials, which this one may ask for.
+              - !If
+                - IsLive
+                - Effect: Allow
+                  Action: sts:AssumeRole
+                  Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/moviepilot-bedrock
+                - !Ref AWS::NoValue
       Tags: [{Key: Project, Value: moviepilot}]
+
+  # What the ai service and the embed job may do in AWS (ec2/bedrock-credentials.sh): call these
+  # two models, nothing else.
+  BedrockRole:
+    Type: AWS::IAM::Role
+    Condition: IsLive
+    Properties:
+      RoleName: moviepilot-bedrock
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !GetAtt InstanceRole.Arn}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: moviepilot-bedrock
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Claude, through the Messages API endpoint (bedrock-mantle).
+              - Effect: Allow
+                Action: bedrock-mantle:CreateInference
+                Resource: !Sub arn:aws:bedrock-mantle:${AWS::Region}:${AWS::AccountId}:project/*
+                Condition: {StringLike: {bedrock-mantle:Model: "*claude-haiku-4-5*"}}
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  # The safety net behind the ai service's daily limits: when the month's budget (account.yaml) is
+  # used up, AWS takes Bedrock away from the role. Billing data is hours late, so this alone would
+  # not cap the cost.
+  NoBedrockPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Condition: IsLive
+    Properties:
+      ManagedPolicyName: moviepilot-no-bedrock
+      Description: Attached to moviepilot-bedrock by the budget when the month's money is used up
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Deny
+            Action: ["bedrock:*", "bedrock-mantle:*"]
+            Resource: "*"
+
+  BudgetActionRole:
+    Type: AWS::IAM::Role
+    Condition: IsLive
+    Properties:
+      RoleName: moviepilot-budget-action
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: budgets.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}}
+      Policies:
+        - PolicyName: attach-no-bedrock
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
+                Resource: !GetAtt BedrockRole.Arn
+                Condition: {ArnEquals: {iam:PolicyARN: !Ref NoBedrockPolicy}}
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  BudgetAction:
+    Type: AWS::Budgets::BudgetsAction
+    Condition: IsLive
+    Properties:
+      BudgetName: moviepilot-monthly
+      NotificationType: ACTUAL
+      ActionThreshold: {Type: PERCENTAGE, Value: 100}
+      ActionType: APPLY_IAM_POLICY
+      ApprovalModel: AUTOMATIC
+      Definition:
+        IamActionDefinition:
+          PolicyArn: !Ref NoBedrockPolicy
+          Roles: [!Ref BedrockRole]
+      ExecutionRoleArn: !GetAtt BudgetActionRole.Arn
+      Subscribers:
+        - {Type: SNS, Address: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"}
 
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -215,7 +317,7 @@ Resources:
 
   DataVolume:
     Type: AWS::EC2::Volume
-    # Postgres and Caddy's certificates. Kept (as a snapshot) if the stack is deleted.
+    # Postgres and the v2 model. Kept (as a snapshot) if the stack is deleted.
     DeletionPolicy: Snapshot
     UpdateReplacePolicy: Snapshot
     Properties:
@@ -259,6 +361,8 @@ Resources:
             AWS_REGION=${AWS::Region}
             IMAGE_PREFIX=${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/moviepilot
             LOG_GROUP=${AppLogGroup}
+            ENVIRONMENT=${Environment}
+            BEDROCK_ROLE_ARN=${BedrockRoleArn}
             EOF
 
             dnf install -y docker
@@ -307,8 +411,8 @@ Resources:
             # --exact-timestamps: without it a download skips changed files of the same size.
             ExecStartPre=-/usr/bin/aws s3 sync --only-show-errors --delete --exact-timestamps s3://${!BUCKET}/release/ /opt/moviepilot/
             ExecStart=/bin/bash /opt/moviepilot/infra/aws/ec2/boot.sh
-            # A backup when the instance stops (the course stops it several times a day), so a short
-            # session is in S3 without waiting for the 2-hour timer. Docker still runs at that point.
+            # A backup when the instance stops or restarts, so nothing waits for the 2-hour timer.
+            # Docker still runs at that point.
             ExecStop=-/bin/bash /opt/moviepilot/infra/aws/ec2/backup.sh shutdown
             TimeoutStartSec=900
             TimeoutStopSec=120
@@ -342,12 +446,57 @@ Resources:
             WantedBy=timers.target
             EOF
 
+            cat >/etc/systemd/system/moviepilot-credentials.service <<'EOF'
+            [Unit]
+            Description=MoviePilot: new Bedrock credentials for the containers
+
+            [Service]
+            Type=oneshot
+            EnvironmentFile=/etc/moviepilot/config
+            ExecStart=/bin/bash /opt/moviepilot/infra/aws/ec2/bedrock-credentials.sh
+            EOF
+
+            cat >/etc/systemd/system/moviepilot-credentials.timer <<'EOF'
+            [Unit]
+            Description=MoviePilot: Bedrock credentials every 20 minutes (they last an hour)
+
+            [Timer]
+            OnBootSec=5min
+            OnUnitActiveSec=20min
+
+            [Install]
+            WantedBy=timers.target
+            EOF
+
+            cat >/etc/systemd/system/moviepilot-health.service <<'EOF'
+            [Unit]
+            Description=MoviePilot: reports to CloudWatch whether the site is well
+
+            [Service]
+            Type=oneshot
+            ExecStart=/bin/bash /opt/moviepilot/infra/aws/ec2/health.sh
+            EOF
+
+            cat >/etc/systemd/system/moviepilot-health.timer <<'EOF'
+            [Unit]
+            Description=MoviePilot: health every 5 minutes
+
+            [Timer]
+            OnBootSec=5min
+            OnUnitActiveSec=5min
+            AccuracySec=10s
+
+            [Install]
+            WantedBy=timers.target
+            EOF
+
             systemctl daemon-reload
             systemctl enable --now docker
-            systemctl enable --now moviepilot-backup.timer
+            systemctl enable --now moviepilot-backup.timer moviepilot-credentials.timer moviepilot-health.timer
             systemctl enable moviepilot.service
             systemctl start --no-block moviepilot.service
           - VolumeIdNoDash: !Join ["", !Split ["-", !Ref DataVolume]]
+            BedrockRoleArn: !If [IsLive, !GetAtt BedrockRole.Arn, ""]
 
   DataVolumeAttachment:
     Type: AWS::EC2::VolumeAttachment
@@ -525,7 +674,7 @@ Resources:
       DistributionConfig:
         Comment: MoviePilot - the UI from S3, /api to the services on EC2
         Enabled: true
-        Aliases: ["{{resolve:ssm:/moviepilot/SITE_ADDRESS}}"]
+        Aliases: !If [WithDomain, ["{{resolve:ssm:/moviepilot/SITE_ADDRESS}}"], !Ref AWS::NoValue]
         ViewerCertificate:
           AcmCertificateArn: !Ref Certificate
           SslSupportMethod: sni-only
@@ -765,8 +914,8 @@ Resources:
       Architectures: [arm64]
       MemorySize: 256
       Timeout: 900
-      # One run at a time.
-      ReservedConcurrentExecutions: 1
+      # Runs do not overlap: hours apart, 15 minutes at most, no retries. (Not reserved concurrency:
+      # new accounts have too little to reserve from.) Catalog counts the calls in any case.
       Role: !GetAtt OmdbLambdaRole.Arn
       LoggingConfig: {LogGroup: !Ref OmdbLogGroup}
       Environment:
@@ -779,7 +928,7 @@ Resources:
     Properties:
       FunctionName: !Ref OmdbFunction
       Qualifier: $LATEST
-      # A failed run is not retried: the next hourly one continues.
+      # A failed run is not retried: the next one continues.
       MaximumRetryAttempts: 0
 
   SchedulerRole:
@@ -808,22 +957,112 @@ Resources:
     Type: AWS::Scheduler::Schedule
     Condition: WithLambda
     Properties:
-      Name: moviepilot-omdb-hourly
-      Description: Every hour. While EC2 is stopped a run ends at once; later runs catch up.
-      ScheduleExpression: rate(1 hour)
+      Name: moviepilot-omdb
+      Description: Every 6 hours. While the site is down a run ends at once; later runs catch up.
+      ScheduleExpression: rate(6 hours)
       FlexibleTimeWindow: {Mode: "OFF"}
       Target:
         Arn: !GetAtt OmdbFunction.Arn
         RoleArn: !GetAtt SchedulerRole.Arn
         RetryPolicy: {MaximumRetryAttempts: 0}
 
+  # ---------- Alarms (live) ----------
+  # Emails through the topic of account.yaml, when something breaks and when it is well again.
+  UnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsLive
+    Properties:
+      AlarmName: moviepilot-unhealthy
+      AlarmDescription: A service is down, or the instance has said nothing, for 15 minutes (ec2/health.sh)
+      Namespace: MoviePilot
+      MetricName: Healthy
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 3
+      ComparisonOperator: LessThanThreshold
+      Threshold: 1
+      TreatMissingData: breaching
+      AlarmActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+      OKActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+  DiskAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsLive
+    Properties:
+      AlarmName: moviepilot-disk
+      AlarmDescription: A disk is more than 80 % full
+      Namespace: MoviePilot
+      MetricName: DiskUsedPercent
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 3
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 80
+      TreatMissingData: notBreaching
+      AlarmActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+      OKActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+  BackupAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsLive
+    Properties:
+      AlarmName: moviepilot-backup
+      AlarmDescription: No backup has reached S3 for 5 hours (there is one every 2)
+      Namespace: MoviePilot
+      MetricName: BackupDone
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 5
+      ComparisonOperator: LessThanThreshold
+      Threshold: 1
+      TreatMissingData: breaching
+      AlarmActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+      OKActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+  SiteErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: LiveWithCdn
+    Properties:
+      AlarmName: moviepilot-site-errors
+      # A share, and for 15 minutes: with few visitors one failed request is already a lot.
+      AlarmDescription: Over 20 % of the requests to CloudFront have ended in a 5xx for 15 minutes
+      Namespace: AWS/CloudFront
+      MetricName: 5xxErrorRate
+      Dimensions:
+        - {Name: DistributionId, Value: !Ref Distribution}
+        - {Name: Region, Value: Global}
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 20
+      TreatMissingData: notBreaching
+      AlarmActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+      OKActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+  OmdbAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: LiveWithLambda
+    Properties:
+      AlarmName: moviepilot-omdb
+      AlarmDescription: An OMDB run failed
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref OmdbFunction}]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 0
+      TreatMissingData: notBreaching
+      AlarmActions: [!Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:moviepilot-alerts"]
+
 Outputs:
+  Environment:
+    Description: The scripts ask before they change the live site (infra/aws/common.sh)
+    Value: !Ref Environment
   BucketName:
     Value: !Ref Bucket
   InstanceId:
     Value: !Ref Instance
   ElasticIp:
-    Description: The instance's address (the origin of /api; before CloudFront, the A record)
+    Description: The instance's address (the origin of /api)
     Value: !Ref ElasticIp
   Registry:
     Value: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com

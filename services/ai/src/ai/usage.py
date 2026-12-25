@@ -1,10 +1,16 @@
-"""Per-user, per-hour counts of calls that cost money (Claude on Bedrock)."""
+"""Counts of calls that cost money (Claude on Bedrock): per user and clock hour, and for all users
+together per UTC day."""
+
+from datetime import UTC, datetime
+from typing import Literal
 
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from .models import AgentUsage, ExplanationUsage
+from moviepilot_common import ProblemError
+
+from .models import AgentUsage, DailyUsage, ExplanationUsage
 
 
 def count_a_call(session: Session, table: type[ExplanationUsage | AgentUsage], user_id: int) -> int:
@@ -19,3 +25,25 @@ def count_a_call(session: Session, table: type[ExplanationUsage | AgentUsage], u
     )
     session.commit()
     return made
+
+
+def check_daily_limit(
+    session: Session, kind: Literal["asks", "explanations"], per_day: int
+) -> None:
+    """Counts one call of the whole site, the same way, and refuses it over the day's limit. This
+    is what caps the bill, however many users there are. Call it after the user's own limit, so
+    a request refused by that one does not use up the site's."""
+    made = session.scalar(
+        insert(DailyUsage)
+        .values(day=datetime.now(UTC).date(), kind=kind, made=1)
+        .on_conflict_do_update(index_elements=["day", "kind"], set_={"made": DailyUsage.made + 1})
+        .returning(DailyUsage.made)
+    )
+    session.commit()
+    if made > per_day:
+        raise ProblemError(
+            429,
+            "daily_limit_reached",
+            "The site's limit for today is reached",
+            f"At most {per_day} {kind} a day for all users together. Try again tomorrow (UTC).",
+        )

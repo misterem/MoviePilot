@@ -13,6 +13,7 @@ The main flow is built and run locally first, then deployed, then the AI feature
 | 7 | "What should I watch?" agent | Local + AWS | Done |
 | 8 | Recommender v2 | Local + AWS | Done |
 | 9 | Polish and rehearsal | AWS | In progress: rehearsal left |
+| 10 | Own AWS account | AWS | In progress: code ready, the move follows ([plan](plans/own-aws-move.md)) |
 
 - **Local prototype:** done after 4. **Assignment's minimum bar:** met after 7.
 - 1 to 5 run in order. 6 and 8 can run in parallel after 5; 7 needs 6. If time runs short, cut 8.
@@ -57,3 +58,8 @@ The main flow is built and run locally first, then deployed, then the AI feature
 
 **9. Polish and rehearsal**
 - UI and error cases reviewed, main flow end-to-end test passes, spec matches the code, demo rehearsed on the deployed site.
+
+**10. Own AWS account**
+- The site runs all the time in its own account, at the same address, with all users and ratings.
+- It costs at most $30 a month: daily AI limits, and a budget behind them.
+- An email says when the site, its backups or the OMDB job fail. Restoring a backup is tested every month.

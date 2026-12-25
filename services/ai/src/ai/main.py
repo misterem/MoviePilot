@@ -20,9 +20,13 @@ class AiSettings(Settings):
     explain_model: str = "anthropic.claude-haiku-4-5"
     aws_region: str = "us-east-1"
     explanations_per_hour: int = Field(default=30, ge=1)
+    # All users together, per UTC day: the cap on the bill (about $0.001 each, so $0.08 a day).
+    explanations_per_day: int = Field(default=80, ge=0)
     # "What should I watch?"
     agent_model: str = "anthropic.claude-haiku-4-5"
-    asks_per_hour: int = Field(default=30, ge=1)
+    asks_per_hour: int = Field(default=5, ge=1)
+    # All users together, per UTC day (about $0.02 each, so $0.24 a day).
+    asks_per_day: int = Field(default=12, ge=0)
     # Langfuse Cloud. Empty keys turn tracing off.
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""

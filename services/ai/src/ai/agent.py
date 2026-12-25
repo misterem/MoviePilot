@@ -16,7 +16,7 @@ from .agent_graph import AgentTimeout, Context, OffTopic, ToolsFailed
 from .agent_tools import Tools
 from .llm import ChatUnavailable
 from .models import AgentUsage
-from .usage import count_a_call
+from .usage import check_daily_limit, count_a_call
 
 RATINGS_NEEDED = 10
 TRACE_NAME = "what-should-i-watch"
@@ -59,7 +59,7 @@ class AskOut(BaseModel):
         401: {"description": "Not signed in"},
         409: {"description": "Fewer than 10 ratings"},
         422: {"description": "Too short or long, or not about movies"},
-        429: {"description": "Too many requests in the last hour"},
+        429: {"description": "Too many requests in the last hour, or from all users today"},
         503: {"description": "Bedrock or users-ratings is unavailable"},
         504: {"description": "No answer within the time limit"},
     },
@@ -95,6 +95,7 @@ def ask(
             "Too many requests",
             f"At most {per_hour} requests an hour. Try again later.",
         )
+    check_daily_limit(session, "asks", state.settings.asks_per_day)
 
     tools = Tools(
         user_id=user_id,
