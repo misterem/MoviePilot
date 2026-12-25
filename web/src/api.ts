@@ -2,11 +2,24 @@ import { useEffect, useState } from "react";
 
 export class ApiError extends Error {
   readonly status: number;
+  /** The end of the problem's `type`, e.g. "daily_limit_reached"; undefined if there is none
+   * (CloudFront's own errors are HTML). */
+  readonly code?: string;
 
-  constructor(status: number) {
+  constructor(status: number, code?: string) {
     super(`The API answered with status ${status}`);
     this.status = status;
+    this.code = code;
   }
+}
+
+async function errorFrom(response: Response): Promise<ApiError> {
+  const problem = await response.json().catch(() => undefined);
+  const type: unknown = problem?.type;
+  return new ApiError(
+    response.status,
+    typeof type === "string" ? type.split(":").at(-1) : undefined,
+  );
 }
 
 /** A signal that aborts when either one does. AbortSignal.any is missing before Safari 17.4. */
@@ -27,7 +40,7 @@ export async function getJson<T>(path: string, signal: AbortSignal): Promise<T> 
   const response = await fetch(path, {
     signal: eitherSignal(signal, AbortSignal.timeout(10_000)),
   });
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) throw await errorFrom(response);
   return (await response.json()) as T;
 }
 
@@ -47,7 +60,7 @@ export async function sendJson<T = undefined>(
       ? eitherSignal(signal, AbortSignal.timeout(timeout))
       : AbortSignal.timeout(timeout),
   });
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) throw await errorFrom(response);
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 

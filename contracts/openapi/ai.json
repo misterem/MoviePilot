@@ -107,7 +107,7 @@
             "description": "Fewer than 10 ratings"
           },
           "429": {
-            "description": "Too many new explanations in the last hour"
+            "description": "Too many new explanations in the last hour, or for all users today"
           },
           "503": {
             "description": "Bedrock, the recommender or catalog is unavailable"
@@ -164,7 +164,7 @@
             "description": "Too short or long, or not about movies"
           },
           "429": {
-            "description": "Too many requests in the last hour"
+            "description": "Too many requests in the last hour, or from all users today"
           },
           "503": {
             "description": "Bedrock or users-ratings is unavailable"

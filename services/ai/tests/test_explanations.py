@@ -154,6 +154,19 @@ def test_failed_calls_count_towards_the_limit(as_user, explainer):
     assert_problem(dana.get(PATH), 429, "too_many_explanations")
 
 
+def test_all_users_together_are_limited_per_day_but_cached_ones_are_not(as_user, explainer, app):
+    app.state.settings.explanations_per_day = 4
+    dana, lee = as_user(DANA), as_user(LEE)
+    for movie in (EX_MACHINA, ARRIVAL, HER):
+        assert dana.get(f"/explanations/{DANA}/{movie}").status_code == 200
+    assert lee.get(f"/explanations/{LEE}/{EX_MACHINA}").status_code == 200
+    calls = len(explainer.prompts)
+    # Lee has made only one, but the site its 4 of the day.
+    assert_problem(lee.get(f"/explanations/{LEE}/{ARRIVAL}"), 429, "daily_limit_reached")
+    assert len(explainer.prompts) == calls
+    assert lee.get(f"/explanations/{LEE}/{EX_MACHINA}").json()["cached"] is True
+
+
 def test_requests_at_the_same_time_cannot_get_past_the_limit(as_user, explainer):
     explainer.delay = 0.5
     paths = [f"/explanations/{DANA}/{movie}" for movie in (EX_MACHINA, ARRIVAL, HER, MOON, SAW)]

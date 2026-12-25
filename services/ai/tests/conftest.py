@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ai.clients import CatalogClient, RecommenderClient, UsersRatingsClient
 from ai.llm import ExplanationUnavailable, Generation, Reply
 from ai.main import create_app
-from ai.models import AgentUsage, Explanation, ExplanationUsage
+from ai.models import AgentUsage, DailyUsage, Explanation, ExplanationUsage
 
 JWT_SECRET = "test-jwt-secret-that-is-at-least-32-bytes"
 DANA, LEE = 1, 2
@@ -328,6 +328,7 @@ def app(
     with Session(app.state.engine) as session:
         session.execute(delete(Explanation))
         session.execute(delete(ExplanationUsage))
+        session.execute(delete(DailyUsage))
         session.execute(delete(AgentUsage))
         session.commit()
     yield app
