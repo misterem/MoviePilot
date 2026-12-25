@@ -1,8 +1,8 @@
 #!/bin/bash
-# Run once per account, by hand (AWS_PROFILE=moviepilot-live infra/aws/put-secrets.sh): creates the SSM parameters the site reads at boot
-# (/moviepilot/*). Passwords and secrets are generated; you are asked for the rest, without echo.
-# Existing parameters are left alone, so it is safe to run again; --replace NAME makes or asks for a
-# new value for one (not for database passwords).
+# Run once per account, by hand (AWS_PROFILE=moviepilot-live infra/aws/put-secrets.sh): creates the
+# SSM parameters the site reads at boot (/moviepilot/*). Passwords and secrets are generated; you
+# are asked for the rest, without echo. Existing parameters are left alone, so it is safe to run
+# again; --replace NAME makes or asks for a new value for one (not for database passwords).
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 name_the_account

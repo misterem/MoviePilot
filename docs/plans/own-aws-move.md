@@ -1,6 +1,6 @@
 # Plan: move MoviePilot to its own AWS account
 
-Status: **approved on 2026-12-25; phase 0 (the code branch) under way.** Nothing has been created or changed in AWS, GitHub settings or DNS. Facts and prices checked on 2026-12-25.
+Status: **approved on 2026-12-25; phase 0: the code branch is ready for review.** Nothing has been created or changed in AWS, GitHub settings or DNS. Facts and prices checked on 2026-12-25.
 
 **Goal:** the site runs all the time, at the same address, in an AWS account you own, for at most $30 a month. All users, ratings and watchlists move with it.
 
@@ -23,7 +23,7 @@ Your account is **live**. The course account is the **lab**, for trying features
 
 1. **`main` is the live site.** A merge deploys there and nowhere else. Nothing deploys to the lab by itself.
 2. **Local first, lab only if needed.** Most features, AI ones included, are built and tested on your computer with the course account's Bedrock access. The lab is only for what needs real AWS.
-3. **One code base, one template.** No lab branch and no lab copy of any file. One template parameter, `Environment` (`live` or `lab`), holds every difference.
+3. **One code base.** No lab branch and no lab copy of any file. One template parameter, `Environment` (`live` or `lab`), holds every difference in the site. The budget and alert emails are a small second template that only the live account gets.
 4. **The account is always named.** Two CLI profiles, `moviepilot-live` and `moviepilot-lab`. Scripts refuse to run without one and print which site they will change; for live they also ask you to confirm.
 5. **The lab may break or be thrown away.** No real users' data, no alarms, no backups to care about, nothing the live site needs.
 
@@ -92,11 +92,11 @@ One branch, `feat/own-aws`, **not merged until switch day**: a merge deploys to 
    - `ASKS_PER_HOUR` per user goes from 30 to **5**, so one visitor cannot use up the day.
    - Over the limit: `429 daily_limit_reached`; Ask says to come back tomorrow, explanations are left out, everything else works.
    - The per-call costs are averages; check them in Langfuse after two weeks and adjust the numbers (SSM, no code).
-3. **Budget in the template:** $30 a month, **credits not counted**, or it would show $0 while they last. Emails at 50, 80 and 100 % and when the forecast passes 100 %. At 100 % it also attaches a deny policy to the Bedrock role. Billing data is hours late, so this is the safety net and the cap above is the real limit. (AWS's new AI budget that blocks Bedrock needs an AWS Organization with a second account; not worth it here.)
-4. **`Environment` parameter:** `live` adds the OIDC provider, budget, alarms and Bedrock role; `lab` leaves them out.
+3. **Budget** (`infra/aws/account.yaml`, so that it exists before anything that costs money): $30 a month, **credits not counted**, or it would show $0 while they last. Emails at 50, 80 and 100 % and when the forecast passes 100 %. At 100 % it also attaches a deny policy to the Bedrock role. Billing data is hours late, so this is the safety net and the cap above is the real limit. (AWS's new AI budget that blocks Bedrock needs an AWS Organization with a second account; not worth it here.)
+4. **`Environment` parameter:** `live` adds the alarms, the Bedrock role and the budget's action on it; `lab` leaves them out. The budget, the alert topic and GitHub's OIDC provider belong to the account, so they are in `account.yaml`.
 5. **CloudFront in two steps:** a new `Edge=preview` creates the distribution with its certificate but without the site's name. `Edge=on` adds the name.
 6. **Monitoring,** by email through SNS, within the free tier:
-   - every 5 minutes the instance checks the four services and reports health and disk use. Alarm if unhealthy **or silent** for 15 minutes, or the data disk passes 80 %;
+   - every 5 minutes the instance checks the four services and reports health and disk use. Alarm if unhealthy **or silent** for 15 minutes, or a disk passes 80 %;
    - alarm if no backup succeeded for 5 hours;
    - alarm on CloudFront 5xx errors and on failed OMDB runs.
    - Known gap: a DNS or certificate problem would not be noticed.
@@ -133,7 +133,7 @@ Tests first for the cap, the credentials file, the script guard and the template
 | 1.2 | You | In the console: an IAM user for daily work with administrator rights, `SignInLocalDevelopmentAccess` and MFA, **no access keys**. Not an AWS Organization: joining one ends the earning of credits |
 | 1.3 | You | `aws login --profile moviepilot-live` (temporary credentials, up to 12 h) |
 | 1.4 | Me | Check the profile is a different account from the course; report credits, quotas, zones |
-| 1.5 | Me | Budget and email alerts first. You confirm the email |
+| 1.5 | Me | The `moviepilot-account` stack: budget and email alerts. You give the address when we run it and confirm the email |
 | 1.6 | Me | One small call each to Haiku 4.5 and Titan |
 | 1.7 | Me | Create an empty test distribution, then delete it. **New accounts are often refused CloudFront until AWS verifies them;** if so, you open a support case. Users report a day or two, sometimes longer |
 
