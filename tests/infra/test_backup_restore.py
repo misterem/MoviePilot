@@ -2,6 +2,7 @@
 (moto). Needs Docker and the AWS CLI."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -105,7 +106,7 @@ def sql(env, user, query):
     ).stdout.strip()
 
 
-def backups(env):
+def backups(env, prefix="backups/"):
     s3 = boto3.client(
         "s3",
         endpoint_url=env["AWS_ENDPOINT_URL"],
@@ -113,7 +114,8 @@ def backups(env):
         aws_access_key_id="test",
         aws_secret_access_key="test",
     )
-    return sorted(o["Key"] for o in s3.list_objects_v2(Bucket=BUCKET).get("Contents", []))
+    listed = s3.list_objects_v2(Bucket=BUCKET, Prefix=prefix).get("Contents", [])
+    return sorted(o["Key"] for o in listed)
 
 
 def test_a_backup_brings_back_tables_rows_vectors_and_permissions(env):
@@ -143,6 +145,20 @@ def test_a_backup_brings_back_tables_rows_vectors_and_permissions(env):
     # Other services' roles still cannot read it.
     with pytest.raises(subprocess.CalledProcessError):
         sql(env, "recommender", "SELECT * FROM catalog.movies")
+
+
+def test_the_first_backup_of_a_month_is_kept_as_the_months(env):
+    sql(env, "catalog", "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int)")
+    sql(env, "catalog", "INSERT INTO movies VALUES (1)")
+    script("backup.sh", env, "a")
+    (month,) = backups(env, "monthly/")
+    assert re.fullmatch(r"monthly/\d{4}-\d{2}\.dump", month)
+
+    sql(env, "catalog", "INSERT INTO movies VALUES (2)")
+    script("backup.sh", env, "b")
+    assert backups(env, "monthly/") == [month]
+    script("restore.sh", env, month)
+    assert sql(env, "catalog", "SELECT count(*) FROM movies") == "1"
 
 
 def test_the_check_restores_into_a_scratch_database_and_leaves_the_live_one(env):

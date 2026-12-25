@@ -46,30 +46,25 @@ services:
   ai:
     logging: *logging
     ports: ["8004:8000"]
-    # The Bedrock API key from SSM, not ~/.aws (the instance role has no Bedrock permission).
-    volumes: !reset []
+    # The Bedrock role's credentials (ec2/bedrock-credentials.sh), not ~/.aws. A Bedrock API key in
+    # SSM, if there is one (the lab), is used instead.
+    volumes: !override
+      - /run/moviepilot/bedrock:/aws:ro
     environment:
       ORIGIN_SECRET: ${ORIGIN_SECRET:?run infra/aws/put-secrets.sh}
       AWS_PROFILE: ""
+      AWS_CONFIG_FILE: /aws/config
       LANGFUSE_ENVIRONMENT: production
 
-  # The embed job can run here too: it gets the Bedrock API key from SSM, not ~/.aws.
+  # The embed job can run here too, signed in to Bedrock the same way.
   embed:
     volumes: !override
       - /mnt/data/models:/models:ro
+      - /run/moviepilot/bedrock:/aws:ro
     environment:
       AWS_PROFILE: ""
+      AWS_CONFIG_FILE: /aws/config
 
-  # Caddy: the site's address until DNS points at CloudFront, and the way back (rollback).
+  # Caddy is only the local front; here CloudFront is. The profile keeps it from being started.
   web:
-    logging: *logging
-    ports: !override
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    environment:
-      # The domain, from SSM, so it stays out of the repo. Caddy gets the certificate for it.
-      SITE_ADDRESS: ${SITE_ADDRESS:?}
-    volumes:
-      # Certificates survive restarts and new instances (Let's Encrypt limits new ones).
-      - /mnt/data/caddy:/data
+    profiles: [local]

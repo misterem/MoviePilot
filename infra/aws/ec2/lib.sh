@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2034  # the variables are used by the scripts that source it
 # Shared by the scripts on EC2. Sourced, not run.
 # /etc/moviepilot/config is written once by the instance's user data (CloudFormation): BUCKET,
-# AWS_REGION, IMAGE_PREFIX, LOG_GROUP. Nothing secret.
+# AWS_REGION, IMAGE_PREFIX, LOG_GROUP, ENVIRONMENT (live or lab), BEDROCK_ROLE_ARN. Nothing secret.
 set -euo pipefail
 
 CONFIG=${MOVIEPILOT_CONFIG:-/etc/moviepilot/config}
@@ -13,9 +13,18 @@ export AWS_REGION=${AWS_REGION:-us-east-1}
 APP_DIR=${APP_DIR:-/opt/moviepilot}
 ENV_FILE=${ENV_FILE:-/run/moviepilot/.env}
 DATA_DIR=${DATA_DIR:-/mnt/data}
+BEDROCK_DIR=${BEDROCK_DIR:-/run/moviepilot/bedrock}
 DB=moviepilot
 
 log() { echo "[$(date -u +%H:%M:%S)] $*" >&2; }
+
+# Reports a number to CloudWatch, for the alarms of the live site: metric <name> <value>. Never
+# fails: an alarm notices when nothing arrives.
+metric() {
+  [[ "${ENVIRONMENT:-}" == live ]] || return 0
+  aws cloudwatch put-metric-data --namespace MoviePilot --metric-name "$1" --value "$2" \
+    || log "Could not report $1"
+}
 
 compose() {
   docker compose --project-name moviepilot --project-directory "$APP_DIR" \

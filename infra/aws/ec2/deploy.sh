@@ -5,8 +5,10 @@
 source "$(dirname "$0")/lib.sh"
 
 bash "$APP_DIR/infra/aws/ec2/render-env.sh"
+# Before the containers start. Without them only the AI features fail, so the site goes on.
+bash "$APP_DIR/infra/aws/ec2/bedrock-credentials.sh" || log "No Bedrock credentials; the timer tries again"
 
-mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/caddy"
+mkdir -p "$DATA_DIR/postgres"
 model=$(bash "$APP_DIR/infra/aws/ec2/sync-model.sh")
 compose up -d --wait postgres
 # Usually a no-op. On a new stack whose first boot gave up before the first release existed, this
