@@ -64,7 +64,7 @@ us-east-1, 730 hours a month, before tax.
 | AI, capped (below) | up to about $10 | up to about $10 |
 | **Most it should cost** | **about $17** | **about $29** |
 
-- New accounts get $100 in credits, and up to $100 more for trying services. AWS pages disagree on whether they last 6 or 12 months: read the date in the console.
+- **No sign-up credits.** AWS gives them once per customer, and they went to a first account made with the simplified sign-up on 2026-12-27, which is not used. If the console shows credits all the same, the date there says how long they last.
 - **Savings Plan: not now.** It would discount only the instance, which is free until 2028. Then a 1-year plan with nothing upfront is $0.0105/h, about $4.60 a month less.
 - A smaller instance or disk is not worth it: 2 GB of memory is already tight, and disks save cents.
 
@@ -129,7 +129,7 @@ Tests first for the cap, the credentials file, the script guard and the template
 ### Phase 1: the account
 | # | Who | What |
 |---|---|---|
-| 1.1 | You | Sign up (paid plan), payment card, MFA on root, no root access keys |
+| 1.1 | You | [Sign up for AWS (advanced)](https://signin.aws.amazon.com/signup?request_type=register): paid plan, payment card, two MFA devices on root, no root access keys. **Not the new simplified sign-up** (with Google or another login): its account is limited to one Region chosen by country, is on the free plan, and sits in an organization run by AWS; unlocking it cannot be undone |
 | 1.2 | You | In the console: an IAM user for daily work with administrator rights, `SignInLocalDevelopmentAccess` and MFA, **no access keys**. Not an AWS Organization: joining one ends the earning of credits |
 | 1.3 | You | `aws login --profile moviepilot-live` (temporary credentials, up to 12 h) |
 | 1.4 | Me | Check the profile is a different account from the course; report credits, quotas, zones |
