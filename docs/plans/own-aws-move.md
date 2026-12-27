@@ -1,6 +1,6 @@
 # Plan: move MoviePilot to its own AWS account
 
-Status: **approved on 2026-12-25; phase 0: the code branch is reviewed and corrected.** Nothing has been created or changed in AWS, GitHub settings or DNS. Facts and prices checked on 2026-12-25.
+Status: **approved on 2026-12-25, switched on 2026-12-27.** The site runs in its own account; what is left is merging this branch (4.8) and phase 5. The course deployment is stopped and kept as the way back. Facts and prices checked on 2026-12-25.
 
 **Goal:** the site runs all the time, at the same address, in an AWS account you own, for at most $30 a month. All users, ratings and watchlists move with it.
 
@@ -221,9 +221,13 @@ Updates are not automatic on purpose: an unattended reboot that goes wrong would
 - Move from Haiku 4.5 to 5.5. The prompts, time limits and token limits need testing again, so it is its own feature. Start when AWS announces Legacy, or earlier.
 - Late 2027: the Savings Plan, before the free trial ends.
 
+## What happened on the day (2026-12-27)
+- **Claude:** the new account may not use it on `bedrock-mantle`, so the site calls it on `bedrock-runtime` (see the Bedrock role above).
+- **Tests on the preview address, all passed:** both daily limits; the no-Bedrock policy attached by hand (AI stops, the rest works); one service stopped (alert email after 15 minutes, all-clear after the fix); the AI still answers after its first one-hour credentials expired (checked after 65 minutes instead of 2 hours); a reboot (back in 53 seconds, same row counts).
+- **Data:** the course instance had been off since 2026-12-25, so its shutdown backup was the last state. Restored, same row counts.
+- **The name:** moved in about 10 seconds with both distributions on, and visitors reached the new site before the DNS change.
+
 ## Not verified
-- Whether this new account gets CloudFront and Bedrock at once (phase 1 shows it).
-- That visitors reach the new site before the DNS change in 4.5: expected from how CloudFront routes, checked on the day.
 - Whether the budget's deny policy is removed by itself in the next month.
 
 ## Sources
