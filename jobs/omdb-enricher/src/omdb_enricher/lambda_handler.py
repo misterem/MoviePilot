@@ -1,8 +1,8 @@
-"""The OMDB job as an AWS Lambda, started every hour by EventBridge Scheduler.
+"""The OMDB job as an AWS Lambda, started every 6 hours by EventBridge Scheduler.
 
-It calls catalog through the public site (Caddy, HTTPS). While EC2 is stopped catalog cannot be
+It calls catalog through the public site (CloudFront). While the site is down catalog cannot be
 reached: the run ends quietly and a later one catches up. Catalog counts the OMDB calls per UTC
-day, so hourly runs never go over the daily limit.
+day, so its runs never go over the daily limit.
 """
 
 import os

@@ -17,12 +17,17 @@ class AiSettings(Settings):
     catalog_url: str = "http://catalog:8000"
     users_ratings_url: str = "http://users-ratings:8000"
     # Claude on Bedrock. Credentials: AWS_BEARER_TOKEN_BEDROCK, or the AWS credential chain.
-    explain_model: str = "anthropic.claude-haiku-4-5"
+    # "us.": Bedrock answers from any of three US regions; this endpoint takes no plain model name.
+    explain_model: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
     aws_region: str = "us-east-1"
     explanations_per_hour: int = Field(default=30, ge=1)
+    # All users together, per UTC day: the cap on the bill (about $0.001 each, so $0.08 a day).
+    explanations_per_day: int = Field(default=80, ge=0)
     # "What should I watch?"
-    agent_model: str = "anthropic.claude-haiku-4-5"
-    asks_per_hour: int = Field(default=30, ge=1)
+    agent_model: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    asks_per_hour: int = Field(default=5, ge=1)
+    # All users together, per UTC day (about $0.02 each, so $0.24 a day).
+    asks_per_day: int = Field(default=12, ge=0)
     # Langfuse Cloud. Empty keys turn tracing off.
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""

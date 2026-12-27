@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import DateTime, Integer, Text, func
+from sqlalchemy import Date, DateTime, Integer, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -49,4 +49,16 @@ class AgentUsage(Base):
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     # The start of the hour.
     hour: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    made: Mapped[int] = mapped_column(Integer)
+
+
+class DailyUsage(Base):
+    """How many calls that cost money all users made together in one UTC day, failed ones too:
+    the site's own spending limit. Counted like ExplanationUsage."""
+
+    __tablename__ = "daily_usage"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # "asks" or "explanations".
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
     made: Mapped[int] = mapped_column(Integer)

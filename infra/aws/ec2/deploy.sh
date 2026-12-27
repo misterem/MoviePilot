@@ -3,10 +3,13 @@
 # that command has synced the new release files from S3; the images are already in ECR.
 # Backs up, then moves every service to the new images.
 source "$(dirname "$0")/lib.sh"
+one_at_a_time
 
 bash "$APP_DIR/infra/aws/ec2/render-env.sh"
+# Before the containers start. Without them only the AI features fail, so the site goes on.
+bash "$APP_DIR/infra/aws/ec2/bedrock-credentials.sh" || log "No Bedrock credentials; the timer tries again"
 
-mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/caddy"
+mkdir -p "$DATA_DIR/postgres"
 model=$(bash "$APP_DIR/infra/aws/ec2/sync-model.sh")
 compose up -d --wait postgres
 # Usually a no-op. On a new stack whose first boot gave up before the first release existed, this

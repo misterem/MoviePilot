@@ -4,9 +4,10 @@
 # there with:  infra/aws/ec2/restore.sh  (through SSM; see the README).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export AWS_REGION=${AWS_REGION:-us-east-1}
-BUCKET=$(aws cloudformation describe-stacks --stack-name "${STACK:-moviepilot}" \
-  --query "Stacks[0].Outputs[?OutputKey=='BucketName'].OutputValue" --output text)
+source infra/aws/common.sh
+name_the_account
+BUCKET=$(output BucketName)
+[[ -n "$BUCKET" ]] || { echo "Create the stack first; see the README" >&2; exit 1; }
 export BUCKET
 PG_CONTAINER=$(docker compose ps -q postgres)
 [[ -n "$PG_CONTAINER" ]] || { echo "Start the local stack first: docker compose up -d" >&2; exit 1; }

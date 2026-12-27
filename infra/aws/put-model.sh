@@ -5,9 +5,10 @@
 # site then works as v1 after its next boot or deploy.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export AWS_REGION=${AWS_REGION:-us-east-1}
-BUCKET=$(aws cloudformation describe-stacks --stack-name "${STACK:-moviepilot}" \
-  --query "Stacks[0].Outputs[?OutputKey=='BucketName'].OutputValue" --output text)
+source infra/aws/common.sh
+name_the_account
+BUCKET=$(output BucketName)
+[[ -n "$BUCKET" ]] || { echo "Create the stack first; see the README" >&2; exit 1; }
 key="s3://$BUCKET/models/collaborative.npz"
 if [[ "${1:-}" == --remove ]]; then
   aws s3 rm "$key"

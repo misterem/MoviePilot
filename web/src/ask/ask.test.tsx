@@ -71,6 +71,7 @@ beforeEach(() => {
     if (typeof answer === "function") answer = answer(body);
     if (answer instanceof Promise) return answer;
     if (typeof answer === "number") return Promise.resolve(new Response(null, { status: answer }));
+    if (answer instanceof Response) return Promise.resolve(answer);
     return Promise.resolve(Response.json(answer));
   });
 });
@@ -164,6 +165,16 @@ test.each([
   expect(
     (screen.getByRole("textbox", { name: "Ask for a movie" }) as HTMLInputElement).value,
   ).toBe("a 90s comedy");
+});
+
+test("the site's daily limit says to come back tomorrow", async () => {
+  answers[`POST ${ASK}`] = Response.json(
+    { type: "urn:moviepilot:problem:daily_limit_reached", status: 429 },
+    { status: 429 },
+  );
+  renderAsk();
+  await ask("a 90s comedy");
+  expect((await screen.findByRole("alert")).textContent).toContain("Try again tomorrow.");
 });
 
 test("an answer with no picks says nothing fits", async () => {

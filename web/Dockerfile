@@ -11,7 +11,7 @@ RUN VITE_VERSION=$VERSION npm run build
 FROM scratch AS dist
 COPY --from=build /app/dist /
 
-# Caddy: locally, and in production until the switch to CloudFront.
+# Caddy, the local front (in production CloudFront is).
 FROM caddy:2-alpine
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv

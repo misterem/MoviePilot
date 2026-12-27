@@ -11,7 +11,7 @@ RUN uv sync --frozen --no-dev --no-editable --package "$SERVICE"
 
 FROM python:3.13-slim
 ARG SERVICE
-# Only Caddy can reach the services, so trust its X-Forwarded-* headers (https in production).
+# Only Caddy (locally) or CloudFront can reach the services, so trust their X-Forwarded-* headers (https in production).
 ENV SERVICE=$SERVICE PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 FORWARDED_ALLOW_IPS="*"
 WORKDIR /app
 RUN useradd --system app
@@ -19,5 +19,5 @@ COPY --from=build /app/.venv .venv
 COPY services/$SERVICE/alembic.ini ./
 COPY services/$SERVICE/migrations migrations
 USER app
-# Migrate, then serve. root-path makes /docs work behind Caddy's /api/<service> prefix.
+# Migrate, then serve. root-path makes /docs work behind the /api/<service> prefix.
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn --factory $(echo $SERVICE | tr - _).main:create_app --host 0.0.0.0 --port 8000 --root-path /api/$SERVICE"]

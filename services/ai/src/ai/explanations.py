@@ -18,7 +18,7 @@ from moviepilot_common import ProblemError, sessions
 from .llm import ExplanationUnavailable
 from .models import Explanation, ExplanationUsage
 from .prompt import PROMPT_VERSION, SYSTEM, as_lines, grounding_key, prompt_facts, user_message
-from .usage import count_a_call
+from .usage import check_daily_limit, count_a_call
 
 MAX_ID = 2**31 - 1
 TRACE_NAME = "why-youll-like-it"
@@ -52,7 +52,7 @@ class ExplanationOut(BaseModel):
         403: {"description": "Another user's"},
         404: {"description": "No such movie, or it has no embedding"},
         409: {"description": "Fewer than 10 ratings"},
-        429: {"description": "Too many new explanations in the last hour"},
+        429: {"description": "Too many new explanations in the last hour, or for all users today"},
         503: {"description": "Bedrock, the recommender or catalog is unavailable"},
     },
 )
@@ -119,6 +119,7 @@ def explain(
 
         # Commits, so no database connection is held while Claude writes.
         _count_a_call(session, user_id, state.settings.explanations_per_hour)
+        check_daily_limit(session, "explanations", state.settings.explanations_per_day)
         try:
             result = explainer.explain(SYSTEM, message)
         except ExplanationUnavailable as error:

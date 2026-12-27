@@ -1,5 +1,6 @@
-"""Claude on Amazon Bedrock, through the Anthropic SDK's Bedrock client (the `bedrock-mantle`
-Messages API). Tests use a fake with the same `explain` method.
+"""Claude on Amazon Bedrock, through the Anthropic SDK's client for the `bedrock-runtime` endpoint.
+(New AWS accounts may not use Claude on `bedrock-mantle`, the newer one.) Tests use a fake with the
+same `explain` method.
 
 The SDK traces each call with OpenTelemetry, which Langfuse receives as a generation (prompt,
 answer, model, tokens; Langfuse prices them). Nothing is sent when tracing is off."""
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import anthropic
-from anthropic import AnthropicBedrockMantle
+from anthropic import AnthropicBedrock
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ class BedrockExplainer:
     def __init__(self, model: str, region: str):
         self.model = model
         self._region = region
-        self._client: AnthropicBedrockMantle | None = None
+        self._client: AnthropicBedrock | None = None
 
     def explain(self, system: str, user: str) -> Generation:
         try:
@@ -73,14 +74,14 @@ class BedrockExplainer:
             output_tokens=message.usage.output_tokens,
         )
 
-    def _get_client(self) -> AnthropicBedrockMantle:
+    def _get_client(self) -> AnthropicBedrock:
         """Made on first use, so the service starts without AWS credentials (CI, tests)."""
         if self._client is None:
             self._client = bedrock_client(self._region)
         return self._client
 
 
-def bedrock_client(region: str) -> AnthropicBedrockMantle:
+def bedrock_client(region: str) -> AnthropicBedrock:
     """One set-up for every Claude call: the Bedrock API key or the AWS credential chain, no
     retries, and the SDK's OpenTelemetry tracing (see OPEN_TELEMETRY)."""
     # Compose passes empty values when .env leaves them out. An empty bearer token or profile
@@ -88,7 +89,7 @@ def bedrock_client(region: str) -> AnthropicBedrockMantle:
     for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE"):
         if not os.environ.get(name):
             os.environ.pop(name, None)
-    return AnthropicBedrockMantle(
+    return AnthropicBedrock(
         aws_region=region,
         timeout=TIMEOUT_SECONDS,
         max_retries=MAX_RETRIES,
@@ -133,7 +134,7 @@ class BedrockChat:
         self.model = model
         self._region = region
         self._max_tokens = max_tokens
-        self._client: AnthropicBedrockMantle | None = None
+        self._client: AnthropicBedrock | None = None
 
     def create(
         self,

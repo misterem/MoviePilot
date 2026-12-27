@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  MoviePilot, the live account only: what belongs to the account rather than to the site. A budget,
+  the topic that emails alerts, and GitHub's sign-in provider. Created before infra/aws/moviepilot.yaml.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    # Not in the repository: pass it when creating the stack. AWS emails a link to confirm it.
+  MonthlyBudget:
+    Type: Number
+    Description: US dollars a month for everything in the account
+    Default: 30
+
+Resources:
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: moviepilot-alerts
+      Subscription: [{Protocol: email, Endpoint: !Ref AlertEmail}]
+      Tags: [{Key: Project, Value: moviepilot}]
+
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: [cloudwatch.amazonaws.com, budgets.amazonaws.com]}
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition: {StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}}
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: moviepilot-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyBudget, Unit: USD}
+        # What is used, not what is paid: with credits counted it would show 0 while they last.
+        CostTypes: {IncludeCredit: false, IncludeRefund: false}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, ThresholdType: PERCENTAGE, Threshold: 50}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, ThresholdType: PERCENTAGE, Threshold: 80}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, ThresholdType: PERCENTAGE, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, ThresholdType: PERCENTAGE, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+
+  # Lets GitHub Actions sign in to this account; the deploy role in moviepilot.yaml says which
+  # repository and branch may. An account can have only one for GitHub.
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      Tags: [{Key: Project, Value: moviepilot}]

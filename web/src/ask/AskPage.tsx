@@ -31,7 +31,7 @@ type State =
   | { kind: "idle" }
   | { kind: "asking" }
   | { kind: "answered"; result: AskResult }
-  | { kind: "failed"; status: number };
+  | { kind: "failed"; status: number; code?: string };
 
 /** "What should I watch?": a request in plain words, answered with 3-5 picks and reasons. */
 export function AskPage() {
@@ -96,7 +96,11 @@ function Ask({ userId }: { userId: number }) {
       setState({ kind: "answered", result });
     } catch (error) {
       if (signal.aborted) return; // Left the page. A timeout is shown like any failure.
-      setState({ kind: "failed", status: error instanceof ApiError ? error.status : 0 });
+      setState(
+        error instanceof ApiError
+          ? { kind: "failed", status: error.status, code: error.code }
+          : { kind: "failed", status: 0 },
+      );
     }
   }
 
@@ -131,7 +135,7 @@ function Ask({ userId }: { userId: number }) {
         </button>
       </form>
       {state.kind === "asking" && <Asking />}
-      {state.kind === "failed" && <Failed status={state.status} />}
+      {state.kind === "failed" && <Failed status={state.status} code={state.code} />}
       {state.kind === "answered" && <Answer result={state.result} />}
     </>
   );
@@ -159,10 +163,12 @@ function Asking() {
   );
 }
 
-function Failed({ status }: { status: number }) {
+function Failed({ status, code }: { status: number; code?: string }) {
   const message =
     status === 429
-      ? "You have asked a lot this hour. Try again later."
+      ? code === "daily_limit_reached"
+        ? "Ask has reached its limit for today. Try again tomorrow."
+        : "You have asked a lot this hour. Try again later."
       : status === 422
         ? `Ask about movies, for example: "${EXAMPLE}".`
         : status === 401

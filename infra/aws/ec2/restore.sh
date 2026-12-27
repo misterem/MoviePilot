@@ -13,7 +13,8 @@ key=${1:-}
 tmp_dir="$DATA_DIR/tmp"
 mkdir -p "$tmp_dir"
 file=$(mktemp "$tmp_dir/restore.XXXXXX")
-trap 'rm -f "$file"' EXIT
+sql=$(mktemp "$tmp_dir/restore.XXXXXX")
+trap 'rm -f "$file" "$sql"' EXIT
 aws s3 cp --only-show-errors "s3://$BUCKET/$key" "$file"
 log "Restoring $key"
 
@@ -24,9 +25,13 @@ COUNTS="SELECT table_schema || '.' || table_name, (xpath('/row/c/text()', query_
   WHERE table_schema IN ('users_ratings', 'catalog', 'recommender', 'ai')
     AND table_type = 'BASE TABLE' ORDER BY 1"
 
+# Schemas, tables and grants come from the dump; roles and the vector extension from init.sh. The
+# schemas go first with all that is in them (not pg_restore --clean, which drops only what the dump
+# knows, and so fails on a table added since). One transaction: if it fails, nothing has changed.
 restore_into() {
-  # Schemas, tables and grants come from the dump; roles and the vector extension from init.sh.
-  pg pg_restore -U postgres -d "$1" --clean --if-exists --single-transaction --exit-on-error <"$file"
+  pg pg_restore -f - <"$file" >"$sql"   # complete before psql starts
+  { echo 'DROP SCHEMA IF EXISTS users_ratings, catalog, recommender, ai CASCADE;'; cat "$sql"; } \
+    | pg psql -X -q -U postgres -d "$1" -v ON_ERROR_STOP=1 --single-transaction -o /dev/null
 }
 
 if $check; then
@@ -51,6 +56,6 @@ fi
 app_services stop
 # Whatever happens, the services start again: a failed restore leaves the old data in place
 # (one transaction), and a stopped site helps nobody.
-trap 'rm -f "$file"; app_services up -d --wait || log "Could not start the services again"' EXIT
+trap 'rm -f "$file" "$sql"; app_services up -d --wait || log "Could not start the services again"' EXIT
 restore_into "$DB"
 log "Restored $key"
