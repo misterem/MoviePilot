@@ -15,7 +15,10 @@ from ai.llm import (
     ChatUnavailable,
     ExplanationUnavailable,
 )
+from ai.main import AiSettings
 from ai.tracing import LangfuseTracer, NoTracer, make_tracer
+
+MODEL = AiSettings.model_fields["explain_model"].default
 
 
 def answer(text: str = "You gave Arrival 5 stars.", stop_reason: str = "end_turn"):
@@ -35,7 +38,7 @@ def explainer_answering(result) -> tuple[BedrockExplainer, list[dict]]:
             raise result
         return result
 
-    explainer = BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")
+    explainer = BedrockExplainer(MODEL, "us-east-1")
     explainer._client = SimpleNamespace(messages=SimpleNamespace(create=create))
     return explainer, calls
 
@@ -45,12 +48,14 @@ def test_the_answer_text_and_tokens_are_returned():
     generation = explainer.explain("system", "user")
     assert generation.text == "You gave Arrival 5 stars."
     assert (generation.input_tokens, generation.output_tokens) == (650, 35)
-    assert calls[0]["model"] == "anthropic.claude-haiku-4-5"
+    assert calls[0]["model"] == MODEL
     assert calls[0]["system"] == "system"
     assert calls[0]["messages"] == [{"role": "user", "content": "user"}]
 
 
-request = httpx2.Request("POST", "https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages")
+request = httpx2.Request(
+    "POST", f"https://bedrock-runtime.us-east-1.amazonaws.com/model/{MODEL}/invoke"
+)
 
 
 @pytest.mark.parametrize(
@@ -80,7 +85,32 @@ def test_a_refusal_or_empty_answer_is_unavailable(result):
 
 
 def test_the_client_is_made_on_first_use_so_the_service_starts_without_credentials():
-    assert BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")._client is None
+    assert BedrockExplainer(MODEL, "us-east-1")._client is None
+
+
+@pytest.mark.parametrize("key", ["", "test-token"])
+def test_claude_is_called_on_bedrock_runtime_with_the_key_or_else_the_role(monkeypatch, key):
+    """A new AWS account may not use Claude on bedrock-mantle, the other endpoint."""
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", key)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-id")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
+    sent = []
+
+    def refuse(request):
+        sent.append(request)
+        return httpx2.Response(403, json={"message": "no"})
+
+    explainer = BedrockExplainer(MODEL, "us-east-1")
+    explainer._client = explainer._get_client().with_options(
+        http_client=httpx2.Client(transport=httpx2.MockTransport(refuse))
+    )
+    with pytest.raises(ExplanationUnavailable, match="PermissionDeniedError"):
+        explainer.explain("system", "user")
+    assert sent[0].url.host == "bedrock-runtime.us-east-1.amazonaws.com"
+    assert "us.anthropic.claude-haiku-4-5" in sent[0].url.path
+    signed_by = "Bearer test-token" if key else "AWS4-HMAC-SHA256 Credential=test-id/"
+    assert sent[0].headers["Authorization"].startswith(signed_by)
 
 
 def test_tracing_is_off_without_keys():
@@ -97,7 +127,7 @@ def test_tracing_is_on_with_keys():
 
 def test_the_sdk_traces_the_prompt_and_answer_and_sends_no_trace_headers_to_aws(monkeypatch):
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-token")
-    client = BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")._get_client()
+    client = BedrockExplainer(MODEL, "us-east-1")._get_client()
     assert client._open_telemetry["traces"]["content_mode"] == "content"
     assert client._open_telemetry["propagation"] is False
 
@@ -108,7 +138,7 @@ PAGE_WAIT_SECONDS = 10
 
 def test_a_request_ends_before_the_page_stops_waiting(monkeypatch):
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-token")
-    client = BedrockExplainer("anthropic.claude-haiku-4-5", "us-east-1")._get_client()
+    client = BedrockExplainer(MODEL, "us-east-1")._get_client()
     assert (client.timeout, client.max_retries) == (TIMEOUT_SECONDS, MAX_RETRIES)
     # The recommender, then catalog (its calls run at the same time), then Bedrock.
     services = 2 * (TIMEOUT.connect + TIMEOUT.read)
@@ -118,7 +148,7 @@ def test_a_request_ends_before_the_page_stops_waiting(monkeypatch):
 
 def chat_answering(stop_reason: str, content: list):
     message = SimpleNamespace(content=content, stop_reason=stop_reason)
-    chat = BedrockChat("anthropic.claude-haiku-4-5", "us-east-1")
+    chat = BedrockChat(MODEL, "us-east-1")
     chat._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **_: message))
     return chat
 

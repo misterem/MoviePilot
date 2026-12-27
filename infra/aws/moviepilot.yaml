@@ -243,11 +243,20 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              # Claude, through the Messages API endpoint (bedrock-mantle).
+              # Claude, through the US inference profile: Bedrock picks one of three US regions, so the
+              # model is allowed in each, but only when called through the profile.
               - Effect: Allow
-                Action: bedrock-mantle:CreateInference
-                Resource: !Sub arn:aws:bedrock-mantle:${AWS::Region}:${AWS::AccountId}:project/*
-                Condition: {StringLike: {bedrock-mantle:Model: "*claude-haiku-4-5*"}}
+                Action: bedrock:InvokeModel
+                Resource: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                  - arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                  - arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                Condition:
+                  StringEquals:
+                    bedrock:InferenceProfileArn: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0
               - Effect: Allow
                 Action: bedrock:InvokeModel
                 Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0

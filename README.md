@@ -50,7 +50,7 @@ docker compose run --rm embed   # run again after a new seed, or to continue aft
 It skips movies whose text has not changed, so a run that stops (Bedrock throttled, credentials expired, Ctrl+C) continues where it stopped. Only this job and the ai service get the key, and `~/.aws` read-only.
 
 ## Turn on "Why you'll like it"
-The top pick on For you and every movie page say why you may like the movie: two sentences from Claude Haiku 4.5 on Amazon Bedrock (`anthropic.claude-haiku-4-5`, about $0.001 each), based on your ratings of the movies most like it. They are cached, and made again only when what they are based on changes; at most 80 new ones a day for all users together (`EXPLANATIONS_PER_DAY`).
+The top pick on For you and every movie page say why you may like the movie: two sentences from Claude Haiku 4.5 on Amazon Bedrock (`us.anthropic.claude-haiku-4-5-20251001-v1:0`, about $0.001 each), based on your ratings of the movies most like it. They are cached, and made again only when what they are based on changes; at most 80 new ones a day for all users together (`EXPLANATIONS_PER_DAY`).
 
 1. The same Bedrock access as the embed job (`AWS_BEARER_TOKEN_BEDROCK` or `AWS_PROFILE`, and `AWS_REGION` in `.env`), allowed to call that Claude model. Another model: set `EXPLAIN_MODEL`.
 2. Optional, to see every Claude call (prompt, answer, tokens, cost, time): a free [Langfuse Cloud](https://cloud.langfuse.com) project. Its API keys go in `.env` as `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and its region's address as `LANGFUSE_HOST`. Without them nothing is traced.
