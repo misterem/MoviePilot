@@ -11,7 +11,7 @@ Status: **approved on 2026-12-25; phase 0: the code branch is reviewed and corre
 ## Decided
 | Question | Decision |
 |---|---|
-| Account | New account, **paid plan** (nothing closes by itself; credits are used first) |
+| Account | The account made with AWS's new simplified sign-up on 2026-12-27, **upgraded to the paid plan and with advanced features activated** (it starts limited to one Region, on the free plan, in an organization run by AWS). Chosen over a second, classic account because the sign-up credits are given once per customer. The price: an organization of three accounts instead of one, and no way back |
 | Address | The same one, moved at the end |
 | Data | Everything: users, ratings, watchlists, catalog, scores, embeddings |
 | Budget | $30 a month in total |
@@ -64,7 +64,7 @@ us-east-1, 730 hours a month, before tax.
 | AI, capped (below) | up to about $10 | up to about $10 |
 | **Most it should cost** | **about $17** | **about $29** |
 
-- **No sign-up credits.** AWS gives them once per customer, and they went to a first account made with the simplified sign-up on 2026-12-27, which is not used. If the console shows credits all the same, the date there says how long they last.
+- **Credits: $100, and $20 for each of up to five small activities,** which must be done before the advanced features are activated. Credits earned stay after that. AWS pages disagree on whether they last 6 or 12 months: read the date in AWS Settings.
 - **Savings Plan: not now.** It would discount only the instance, which is free until 2028. Then a 1-year plan with nothing upfront is $0.0105/h, about $4.60 a month less.
 - A smaller instance or disk is not worth it: 2 GB of memory is already tight, and disks save cents.
 
@@ -129,8 +129,8 @@ Tests first for the cap, the credentials file, the script guard and the template
 ### Phase 1: the account
 | # | Who | What |
 |---|---|---|
-| 1.1 | You | [Sign up for AWS (advanced)](https://signin.aws.amazon.com/signup?request_type=register): paid plan, payment card, two MFA devices on root, no root access keys. **Not the new simplified sign-up** (with Google or another login): its account is limited to one Region chosen by country, is on the free plan, and sits in an organization run by AWS; unlocking it cannot be undone |
-| 1.2 | You | In the console: an IAM user for daily work with administrator rights, `SignInLocalDevelopmentAccess` and MFA, **no access keys**. Not an AWS Organization: joining one ends the earning of credits |
+| 1.1 | You | In this order: earn the extra credits (at most $100), upgrade to the paid plan, activate advanced features. The last two **cannot be undone** |
+| 1.2 | You | Management account: a root password, two MFA devices, no root access keys. In its Organizations console, take the statement `UsEast1Partitional` out of the policy `AdvancedModeRegionRestrictionSecurityControlPolicy`: it blocks most services in us-east-1. MFA on the login used every day. No IAM user is needed |
 | 1.3 | You | `aws login --profile moviepilot-live` (temporary credentials, up to 12 h) |
 | 1.4 | Me | Check the profile is a different account from the course; report credits, quotas, zones |
 | 1.5 | Me | The `moviepilot-account` stack: budget and email alerts. You give the address when we run it and confirm the email |
