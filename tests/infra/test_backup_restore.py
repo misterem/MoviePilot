@@ -161,6 +161,38 @@ def test_the_first_backup_of_a_month_is_kept_as_the_months(env):
     assert sql(env, "catalog", "SELECT count(*) FROM movies") == "1"
 
 
+def test_a_backup_from_before_a_new_table_can_be_restored(env):
+    """An older backup over a newer schema: the switch to a new account, or going back a release."""
+    sql(env, "catalog", "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int)")
+    sql(env, "catalog", "INSERT INTO movies VALUES (1)")
+    script("backup.sh", env, "old")
+    sql(env, "ai", "CREATE TABLE added_later (id int)")
+
+    script("restore.sh", env)
+    assert sql(env, "catalog", "SELECT count(*) FROM movies") == "1"
+    assert sql(env, "postgres", "SELECT to_regclass('ai.added_later') IS NULL") == "t"
+    # The service still owns its schema, so its migration can add the table again.
+    sql(env, "ai", "CREATE TABLE added_later (id int); DROP TABLE added_later")
+    # Nothing is left on the disk: a backup holds emails.
+    assert list(Path(env["DATA_DIR"], "tmp").iterdir()) == []
+
+
+def test_a_restore_that_fails_leaves_the_data_as_it_was(env):
+    sql(env, "catalog", "DROP TABLE IF EXISTS movies; CREATE TABLE movies (tmdb_id int)")
+    sql(env, "catalog", "INSERT INTO movies VALUES (1)")
+    # Its role is gone at restore time, so the restore breaks after the schemas were dropped.
+    sql(
+        env,
+        "postgres",
+        "CREATE ROLE gone; CREATE TABLE ai.t (id int); ALTER TABLE ai.t OWNER TO gone",
+    )
+    script("backup.sh", env, "a")
+    sql(env, "postgres", "DROP TABLE ai.t; DROP ROLE gone; INSERT INTO catalog.movies VALUES (2)")
+
+    assert script("restore.sh", env, check=False).returncode != 0
+    assert sql(env, "catalog", "SELECT count(*) FROM movies") == "2"
+
+
 def test_the_check_restores_into_a_scratch_database_and_leaves_the_live_one(env):
     sql(
         env,
