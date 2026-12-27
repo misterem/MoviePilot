@@ -24,6 +24,11 @@ name_the_account() {
   local account environment answer
   account=$(aws sts get-caller-identity --query Account --output text) || return 1
   environment=$(output Environment)
+  # The course's stack as it was before the move: the way back, so it must stay as it is.
+  if [[ -z "$environment" && -n "$(output BucketName)" ]]; then
+    echo "The $STACK stack in account $account does not say live or lab. Stopped." >&2
+    return 1
+  fi
   echo "Profile $AWS_PROFILE, account $account: ${environment:-no $STACK stack that says live or lab}" >&2
   [[ "$environment" != lab ]] || return 0
   answer=${CONFIRM:-}

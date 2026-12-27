@@ -50,10 +50,11 @@ services:
     # SSM, if there is one (the lab), is used instead.
     volumes: !override
       - /run/moviepilot/bedrock:/aws:ro
+      - /mnt/data/bedrock:/etc/aws:ro
     environment:
       ORIGIN_SECRET: ${ORIGIN_SECRET:?run infra/aws/put-secrets.sh}
       AWS_PROFILE: ""
-      AWS_CONFIG_FILE: /aws/config
+      AWS_CONFIG_FILE: /etc/aws/config
       LANGFUSE_ENVIRONMENT: production
 
   # The embed job can run here too, signed in to Bedrock the same way.
@@ -61,9 +62,10 @@ services:
     volumes: !override
       - /mnt/data/models:/models:ro
       - /run/moviepilot/bedrock:/aws:ro
+      - /mnt/data/bedrock:/etc/aws:ro
     environment:
       AWS_PROFILE: ""
-      AWS_CONFIG_FILE: /aws/config
+      AWS_CONFIG_FILE: /etc/aws/config
 
   # Caddy is only the local front; here CloudFront is. The profile keeps it from being started.
   web:

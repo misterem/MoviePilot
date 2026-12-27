@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import boto3
+import botocore.exceptions
 import botocore.session
 import pytest
 from moto.server import ThreadedMotoServer
@@ -57,10 +58,12 @@ def run(name, env):
 # ---------- Bedrock credentials ----------
 
 
-def container_session(folder: Path, monkeypatch):
-    """botocore as in the ai container, where the folder is mounted at /aws."""
-    config = folder.parent / "config-seen-by-the-container"
-    config.write_text((folder / "config").read_text().replace("/aws/", f"{folder}/"))
+def container_session(env, monkeypatch):
+    """botocore as in the ai container: the credentials' folder is mounted at /aws, and the config
+    from the data disk at /etc/aws."""
+    config = Path(env["HOME"]) / "config-seen-by-the-container"
+    text = (Path(env["DATA_DIR"]) / "bedrock/config").read_text()
+    config.write_text(text.replace("/aws/", f"{env['BEDROCK_DIR']}/"))
     for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_PROFILE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
@@ -72,7 +75,7 @@ def container_session(folder: Path, monkeypatch):
 def test_the_containers_get_the_roles_credentials_and_pick_up_new_ones(env, monkeypatch):
     folder = Path(env["BEDROCK_DIR"])
     assert run("bedrock-credentials.sh", env).returncode == 0
-    credentials = container_session(folder, monkeypatch).get_credentials()
+    credentials = container_session(env, monkeypatch).get_credentials()
     first = credentials.get_frozen_credentials()
     assert first.token
     lasts = json.loads((folder / "credentials.json").read_text())["Expiration"]
@@ -82,6 +85,20 @@ def test_the_containers_get_the_roles_credentials_and_pick_up_new_ones(env, monk
     assert run("bedrock-credentials.sh", env).returncode == 0
     credentials._expiry_time = datetime.now(UTC) + timedelta(minutes=1)
     assert credentials.get_frozen_credentials().access_key != first.access_key
+
+
+def test_after_a_restart_a_call_before_the_credentials_are_there_is_not_remembered(
+    env, monkeypatch
+):
+    """Docker starts ai before boot.sh runs. The RAM disk is empty then; the data disk is not."""
+    assert run("bedrock-credentials.sh", env).returncode == 0
+    shutil.rmtree(Path(env["BEDROCK_DIR"]).parent)
+    session = container_session(env, monkeypatch)
+    with pytest.raises(botocore.exceptions.CredentialRetrievalError):
+        session.get_credentials()
+
+    assert run("bedrock-credentials.sh", env).returncode == 0
+    assert session.get_credentials().get_frozen_credentials().token
 
 
 def test_only_root_and_the_containers_can_read_them(env):
@@ -104,9 +121,11 @@ def test_a_failure_keeps_the_credentials_there_are(env):
 
 
 def test_without_a_role_nothing_is_written(env):
-    """The lab: its Bedrock API key comes from SSM."""
+    """The lab: its Bedrock API key comes from SSM. A config there would make boto3 look for the
+    credentials all the same, and fail."""
     assert run("bedrock-credentials.sh", {**env, "BEDROCK_ROLE_ARN": ""}).returncode == 0
     assert not Path(env["BEDROCK_DIR"]).exists()
+    assert not (Path(env["DATA_DIR"]) / "bedrock").exists()
 
 
 # ---------- Health ----------

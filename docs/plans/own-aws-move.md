@@ -1,6 +1,6 @@
 # Plan: move MoviePilot to its own AWS account
 
-Status: **approved on 2026-12-25; phase 0: the code branch is ready for review.** Nothing has been created or changed in AWS, GitHub settings or DNS. Facts and prices checked on 2026-12-25.
+Status: **approved on 2026-12-25; phase 0: the code branch is reviewed and corrected.** Nothing has been created or changed in AWS, GitHub settings or DNS. Facts and prices checked on 2026-12-25.
 
 **Goal:** the site runs all the time, at the same address, in an AWS account you own, for at most $30 a month. All users, ratings and watchlists move with it.
 
@@ -86,7 +86,7 @@ us-east-1, 730 hours a month, before tax.
 ## Design of the changes
 One branch, `feat/own-aws`, **not merged until switch day**: a merge deploys to whichever account GitHub points at, and until the switch that is the course one, which must stay as it is.
 
-1. **Bedrock role.** `moviepilot-bedrock` allows `bedrock-mantle:CreateInference` (only Haiku 4.5, by the `bedrock-mantle:Model` condition) and `bedrock:InvokeModel` on Titan V2. The instance role may assume it. A timer on the instance renews one-hour credentials every 20 minutes into a file on the RAM disk, mounted read-only into `ai` and `embed` only. Their AWS profile reads it with `credential_process`, which the SDK runs again before the credentials expire. **If a Bedrock API key is set, it is used instead,** as today. So the lab and your computer keep working with the key, and there is no switch to set.
+1. **Bedrock role.** `moviepilot-bedrock` allows `bedrock-mantle:CreateInference` (only Haiku 4.5, by the `bedrock-mantle:Model` condition) and `bedrock:InvokeModel` on Titan V2. The instance role may assume it. A timer on the instance renews one-hour credentials every 20 minutes into a file on the RAM disk, mounted read-only into `ai` and `embed` only. Their AWS config, on the data disk, reads it with `credential_process`, which the SDK runs again before the credentials expire. **If a Bedrock API key is set, it is used instead,** as today. So the lab and your computer keep working with the key, and there is no switch to set.
 2. **Site-wide AI cap in the ai service,** on top of the per-user limits: a count per UTC day in Postgres, same atomic upsert as today.
    - `ASKS_PER_DAY` **12** (about $0.24) and `EXPLANATIONS_PER_DAY` **80** (about $0.08): about $9.70 a month. That is slightly under the 15 Asks I first mentioned, to leave room for explanations.
    - `ASKS_PER_HOUR` per user goes from 30 to **5**, so one visitor cannot use up the day.
@@ -96,8 +96,8 @@ One branch, `feat/own-aws`, **not merged until switch day**: a merge deploys to 
 4. **`Environment` parameter:** `live` adds the alarms, the Bedrock role and the budget's action on it; `lab` leaves them out. The budget, the alert topic and GitHub's OIDC provider belong to the account, so they are in `account.yaml`.
 5. **CloudFront in two steps:** a new `Edge=preview` creates the distribution with its certificate but without the site's name. `Edge=on` adds the name.
 6. **Monitoring,** by email through SNS, within the free tier:
-   - every 5 minutes the instance checks the four services and reports health and disk use. Alarm if unhealthy **or silent** for 15 minutes, or a disk passes 80 %;
-   - alarm if no backup succeeded for 5 hours;
+   - every 5 minutes the instance checks the four services and reports health and disk use. Alarm if unhealthy for 15 minutes, **silent** for about 25, or a disk passes 80 %;
+   - alarm if no backup succeeded for 5 hours or a little more;
    - alarm on CloudFront 5xx errors and on failed OMDB runs.
    - Known gap: a DNS or certificate problem would not be noticed.
 7. **Backups:** as today (every 2 h, kept 14 days), plus the first one of each month kept for a year.
@@ -146,8 +146,12 @@ Tests first for the cap, the credentials file, the script guard and the template
 | 2.2 | Me | Create the stack: no Lambda, no CloudFront yet. Change set shown first |
 | 2.3 | Me | Copy the newest backup and the model file; run `release.sh` from the branch. The new instance restores the backup by itself: **the first restore test** |
 | 2.4 | You | Add the new certificate's validation record on Netlify. **Keep the old one** |
-| 2.5 | Me | `Edge=certificate`, then `Edge=preview` |
+| 2.5 | Me | `Edge=certificate`, then `Edge=preview`, then `release.sh` again: the UI can only be uploaded now that its bucket exists |
 | 2.6 | You | Add the preview address to the Google client's JavaScript origins |
+
+Expect one "no backup" alarm email while the site is still empty.
+
+**Until step 4.8, deploy to the new account only with `AWS_PROFILE=moviepilot-live infra/aws/release.sh` from the branch.** Actions → Deploy still goes to the course account, which must stay as it is. The same goes for `monthly.sh`: it checks the site by its name, so it is for after the switch.
 
 The OMDB Lambda stays off: it calls the site by its name, which is still the old site, and both would spend the same daily limit.
 
@@ -155,7 +159,8 @@ The OMDB Lambda stays off: it calls the site by its name, which is still the old
 Me, except signing in:
 - the main flow: sign in, rate, For you, Why you'll like it, Ask, watchlist; row counts equal to the backup;
 - Bedrock still works after 2 hours (the credentials were renewed);
-- the caps: set to 1 for a moment, check the message, set back;
+- the caps: set to 1 for a moment (SSM, then `release.sh`), check the message, set back;
+- the budget's cut-off: attach `moviepilot-no-bedrock` to the Bedrock role by hand, see the AI features stop and the rest work, detach it. That AWS attaches it by itself at 100 % is only seen when it happens; the action's status is checked in the console;
 - internal paths blocked, a service port not reachable from the internet;
 - failures: stop one service and get the alarm email; reboot and the site returns by itself; `restore.sh --check`.
 
@@ -189,7 +194,7 @@ Until 5.3 nobody deploys to the course account, and its instance stays stopped. 
 |---|---|---|
 | Phases 1–3 | Delete the new stack | Nothing; the old site was not touched |
 | During phase 4 | TXT record and CNAME back to the old distribution, `update-domain-association` from the course account, start the course instance, its schedule on again | Nothing until people use the new site |
-| First 2 weeks after phase 4 | The same, plus the newest backup of the new account restored in the course account, and the GitHub variable set back | At most 2 hours of ratings; none if a backup is taken first |
+| First 2 weeks after phase 4 | The same, plus the newest backup of the new account restored in the course account, and the GitHub variable set back. The old release does not know the newer ai tables, so after the restore, in the course database as `postgres`: `DROP TABLE ai.daily_usage; UPDATE ai.alembic_version SET version_num = 'b3e7a1c9d542';`, then start ai | At most 2 hours of ratings; none if a backup is taken first |
 | Later | No return to the course account. A bad release: revert on `main`. Lost data: restore a backup in your account | At most 2 hours of ratings |
 
 ## Risks
@@ -201,7 +206,7 @@ Until 5.3 nobody deploys to the course account, and its instance stays stopped. 
 | Haiku 4.5 becomes Legacy before we start | First call in phase 1. Otherwise go straight to Haiku 5.5, which has its own access rules on Bedrock |
 | A visitor runs up AI cost | Daily cap, lower hourly limit, budget action |
 | The instance's hardware fails | AWS moves `t4g` instances to new hardware by default; the site starts by itself |
-| The account itself is lost or locked | Root MFA with recovery codes kept offline. Backups are in the same account: a known limit |
+| The account itself is lost or locked | Two MFA devices on root, one of them kept as a spare. Backups are in the same account: a known limit |
 
 ## Running it all the time
 **Once a month** (about 5 minutes without the site), as one documented script:

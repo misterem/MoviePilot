@@ -83,6 +83,8 @@ export AWS_PROFILE=moviepilot-live AWS_REGION=us-east-1
 # The budget, the topic that emails alerts (confirm the email AWS sends) and GitHub's sign-in.
 aws cloudformation deploy --stack-name moviepilot-account --template-file infra/aws/account.yaml \
   --tags Project=moviepilot --parameter-overrides AlertEmail=<your email>
+# The account's first call to Claude, as an administrator: it may have to accept the model's offer,
+# which the site's own role may not. In the console: Bedrock, Playground, Claude Haiku 4.5.
 infra/aws/put-secrets.sh      # SSM parameters: generates passwords, asks for the domain and keys
 stack() {  # Parameters not named keep their value.
   aws cloudformation deploy --stack-name moviepilot --template-file infra/aws/moviepilot.yaml \
@@ -105,7 +107,7 @@ Then: a CNAME record for the domain → the `DistributionDomain` output (keep th
 
 **Once a month:** `AWS_PROFILE=moviepilot-live infra/aws/monthly.sh` (about 5 minutes without the site). It proves that the newest backup can be restored, installs the operating system's updates, restarts and waits for the site. Then run Actions → Deploy → Run workflow (images on updated base images), and look at the bill and at whether Bedrock has announced an end for the Claude model.
 
-**Alerts by email** (live): a service down or the instance silent for 15 minutes, a disk over 80 % full, no backup for 5 hours, many 5xx answers from CloudFront, a failed OMDB run, and the budget at 50, 80 and 100 %. When the month's budget is used up, AWS takes Bedrock away from the site: the AI features stop, the rest works. To give it back, detach the policy `moviepilot-no-bedrock` from the role `moviepilot-bedrock`.
+**Alerts by email** (live): a service down for 15 minutes, the instance silent for about 25, a disk over 80 % full, no backup for 5 hours, many 5xx answers from CloudFront, a failed OMDB run, and the budget at 50, 80 and 100 %. When the month's budget is used up, AWS takes Bedrock away from the site: the AI features stop, the rest works. To give it back, detach the policy `moviepilot-no-bedrock` from the role `moviepilot-bedrock`.
 
 **Day to day:**
 - Which commit is live: the site's **Status** page shows it, linked to GitHub ("local build" when built locally).

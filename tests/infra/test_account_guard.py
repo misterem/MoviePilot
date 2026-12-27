@@ -40,13 +40,13 @@ def env(tmp_path):
     server.stop()
 
 
-def stack(env, environment):
+def stack(env, value, output="Environment"):
     client = boto3.client(
         "cloudformation", endpoint_url=env["AWS_ENDPOINT_URL"], region_name="us-east-1", **KEYS
     )
     template = (
         '{"Resources": {"T": {"Type": "AWS::SNS::Topic"}},'
-        f'"Outputs": {{"Environment": {{"Value": "{environment}"}}}}}}'
+        f'"Outputs": {{"{output}": {{"Value": "{value}"}}}}}}'
     )
     client.create_stack(StackName="moviepilot", TemplateBody=template)
 
@@ -91,6 +91,14 @@ def test_the_lab_is_named_but_not_asked_about(env):
     result = guard({**env, "AWS_PROFILE": "site"})
     assert result.returncode == 0
     assert "lab" in result.stderr
+
+
+def test_a_stack_that_does_not_say_which_it_is_is_refused(env):
+    """The course's site from before the move: "live" must not get past this."""
+    stack(env, "a-bucket", output="BucketName")
+    result = guard({**env, "AWS_PROFILE": "site", "CONFIRM": "live"})
+    assert result.returncode != 0
+    assert "does not say" in result.stderr
 
 
 def test_an_account_without_a_stack_is_treated_like_live(env):

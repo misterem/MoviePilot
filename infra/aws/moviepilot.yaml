@@ -973,7 +973,7 @@ Resources:
     Condition: IsLive
     Properties:
       AlarmName: moviepilot-unhealthy
-      AlarmDescription: A service is down, or the instance has said nothing, for 15 minutes (ec2/health.sh)
+      AlarmDescription: A service has been down for 15 minutes, or the instance silent for about 25 (ec2/health.sh)
       Namespace: MoviePilot
       MetricName: Healthy
       Statistic: Minimum
@@ -1005,7 +1005,7 @@ Resources:
     Condition: IsLive
     Properties:
       AlarmName: moviepilot-backup
-      AlarmDescription: No backup has reached S3 for 5 hours (there is one every 2)
+      AlarmDescription: No backup has reached S3 for 5 hours or a little more (there is one every 2)
       Namespace: MoviePilot
       MetricName: BackupDone
       Statistic: Sum

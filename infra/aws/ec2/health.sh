@@ -1,7 +1,7 @@
 #!/bin/bash
 # Every 5 minutes on the live instance: are the four services (each asks its database) well, are the
 # Bedrock credentials being renewed, how full are the disks. Alarms in the stack send an email when
-# it says "unhealthy", or says nothing, for 15 minutes.
+# it says "unhealthy" for 15 minutes, or nothing for about 25.
 source "$(dirname "$0")/lib.sh"
 healthy=1
 for port in ${HEALTH_PORTS:-8001 8002 8003 8004}; do

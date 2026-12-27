@@ -41,6 +41,13 @@ pg() {
   fi
 }
 
+# Boot (which retries for a while) and deploy must not run at the same time: both may restore. The
+# second one waits. Held until the script ends.
+one_at_a_time() {
+  exec 9>/run/moviepilot.lock
+  flock 9
+}
+
 # The services that use the database, stopped around a restore. Tests set it empty.
 APP_SERVICES=${APP_SERVICES-users-ratings catalog recommender ai}
 app_services() {

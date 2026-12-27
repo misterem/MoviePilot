@@ -3,6 +3,7 @@
 # that command has synced the new release files from S3; the images are already in ECR.
 # Backs up, then moves every service to the new images.
 source "$(dirname "$0")/lib.sh"
+one_at_a_time
 
 bash "$APP_DIR/infra/aws/ec2/render-env.sh"
 # Before the containers start. Without them only the AI features fail, so the site goes on.

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Started by moviepilot.service at every boot. Brings the site up without manual steps.
 source "$(dirname "$0")/lib.sh"
+one_at_a_time
 
 bash "$APP_DIR/infra/aws/ec2/render-env.sh"
 # Before the containers start. Without them only the AI features fail, so the site goes on.
